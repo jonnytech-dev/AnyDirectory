@@ -96,7 +96,7 @@ def verify_without_a_token_is_refused():
 def a_fresh_code_signs_in():
     advance(31); page = H.html(H.GET('/login/verify'))
     r = H.POST('/login/verify', {'csrf_token': H.csrf(page), 'code': H.code_for(S['secret'])})
-    assert r.status_code == 302 and '/dashboard' in H.location(r) and H.GET('/dashboard').status_code == 200
+    assert r.status_code == 302 and '/overview' in H.location(r) and H.GET('/overview').status_code == 200 and H.GET('/dashboard').status_code == 200
     assert H.row('admin').last_login is not None
 
 def five_wrong_codes_lock_the_account():

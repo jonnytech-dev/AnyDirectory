@@ -3,6 +3,10 @@ sync_engine.py
 ==============
 Master sync orchestration between Google Workspace and Active Directory.
 Pulls from GWS, compares to AD, creates/updates/deletes as needed.
+
+One SyncEngine runs one sync rule: a Google Workspace integration (the source
+of truth) to an Active Directory integration. It is one-way: it never writes
+to the source. See sync_rules.py for how rules pick their connectors.
 """
 
 from gws_connector import get_gws_connector
@@ -11,16 +15,22 @@ from database import SyncStatus, AuditLog, db
 from datetime import datetime
 import smtplib
 from email.mime.text import MIMEText
-from config import SMTP_CONFIG, AD_CONFIG
+from config import SMTP_CONFIG
 from backup import create_pre_sync_backup
 
 
 class SyncEngine:
     """Orchestrates GWS <-> AD sync"""
     
-    def __init__(self):
-        self.gws = get_gws_connector()
-        self.ad = get_ad_connector()
+    def __init__(self, gws=None, ad=None, rule_id=None):
+        # gws / ad: the source and destination connectors of one sync rule.
+        # None means the default ones (the settings from setup_secrets.py),
+        # which is how GWS2AD always ran.
+        self.gws = gws if gws is not None else get_gws_connector()
+        self.ad = ad if ad is not None else get_ad_connector()
+        # Which sync rule this run belongs to: the ignore list and the
+        # status are kept per rule. None means the default rule.
+        self.rule_id = rule_id
         self.sync_log = []
         # New users' temp passwords, when email is disabled - deliberately
         # kept OUT of sync_log/self.log(), since that gets printed to the
@@ -118,7 +128,7 @@ IT Department"""
         for path in paths:
             for ou in self.ad._compute_ou_chain(path, root_ou_name):
                 expected.add(ou['dn'].strip().lower())
-        expected.add(f"OU={AD_CONFIG['groups_ou_name']},{AD_CONFIG['base_dn']}".strip().lower())
+        expected.add(f"OU={self.ad.cfg['groups_ou_name']},{self.ad.cfg['base_dn']}".strip().lower())
         return expected
 
     @staticmethod
@@ -135,7 +145,7 @@ IT Department"""
         sorting by length puts children before parents, which is the order
         they have to be deleted in). The base DN itself is never included.
         """
-        base = AD_CONFIG['base_dn'].strip().lower()
+        base = self.ad.cfg['base_dn'].strip().lower()
         extra = []
         for dn in ad_ou_dns:
             low = dn.strip().lower()
@@ -156,6 +166,11 @@ IT Department"""
         Compares desired state (GWS) to current state (AD) and syncs.
         Returns (success: bool, differences: list)
         """
+        # Start clean. An engine can be reused by a pooled worker thread, and a
+        # previous run's log or one-time temporary passwords must never be
+        # handed to whoever runs the next sync.
+        self.sync_log = []
+        self.pending_credentials = []
         self.log("\n" + "="*70)
         self.log("Starting GWS -> AD Sync")
         self.log("="*70)
@@ -384,7 +399,7 @@ IT Department"""
             for ad_user in ad_users:
                 email = ad_user['email']
                 if email.lower() not in gws_emails_lower:
-                    if not IgnoredSyncItem.is_ignored('user', email):
+                    if not IgnoredSyncItem.is_ignored('user', email, self.rule_id):
                         success, error = self.ad.delete_user(email)
                         if success:
                             self.log(f"[DELETE] User: {email}")
@@ -403,7 +418,7 @@ IT Department"""
             for ad_group in ad_groups:
                 sam_name = ad_group['samAccountName']
                 if sam_name not in gws_group_sam_names:
-                    if not IgnoredSyncItem.is_ignored('group', sam_name):
+                    if not IgnoredSyncItem.is_ignored('group', sam_name, self.rule_id):
                         success, error = self.ad.delete_group(sam_name)
                         if success:
                             self.log(f"[DELETE] Group: {sam_name}")
@@ -426,7 +441,7 @@ IT Department"""
                 self.log(f"[FAILED] Could not check organizational units: {e}")
                 differences.append({'type': 'ou', 'action': 'delete_failed', 'name': 'organizational units', 'error': str(e)})
             for ou_dn in extra_ous:
-                if IgnoredSyncItem.is_ignored('ou', ou_dn.strip().lower()):
+                if IgnoredSyncItem.is_ignored('ou', ou_dn.strip().lower(), self.rule_id):
                     self.log(f"[SKIP] OU '{ou_dn}' in ignore list, not deleted")
                     continue
                 try:
@@ -460,6 +475,8 @@ IT Department"""
             self.log("="*70 + "\n")
             
             # Update sync status in database
+            self._record_rule_run('success' if not any(
+                d.get('action', '').endswith('_failed') for d in differences) else 'partial')
             SyncStatus.update_sync_status(
                 'synced',
                 len(gws_users),
@@ -484,6 +501,7 @@ IT Department"""
             self.log(f"\n[ERROR] Sync failed: {e}")
             self.log("="*70 + "\n")
             
+            self._record_rule_run('failed', str(e))
             # Update sync status with error
             SyncStatus.update_sync_status(
                 'error',
@@ -497,6 +515,22 @@ IT Department"""
             
             return False, []
     
+    def _record_rule_run(self, status, error=None):
+        """Remember how this rule's last run went (shown on Overview and Integrations)"""
+        if self.rule_id is None:
+            return
+        try:
+            from database import SyncRule
+            rule = db.session.get(SyncRule, self.rule_id)
+            if rule:
+                rule.last_run_at = datetime.utcnow()
+                rule.last_run_status = status
+                rule.last_run_error = (error or '')[:300] or None
+                db.session.commit()
+        except Exception as ex:
+            db.session.rollback()
+            print(f"[WARN] Could not record the sync rule's run: {ex}")
+
     def get_sync_preview(self):
         """
         Get a preview of what will be synced and deleted without making changes.
@@ -595,12 +629,12 @@ IT Department"""
             for email_lower, ad_user in ad_users_by_email.items():
                 if email_lower not in gws_user_emails:
                     email = ad_user['email']
-                    is_ignored = IgnoredSyncItem.is_ignored('user', email)
+                    is_ignored = IgnoredSyncItem.is_ignored('user', email, self.rule_id)
                     preview['users_to_delete'].append({
                         'email': email,
                         'name': ad_user.get('fullName', email),
                         'ignored': is_ignored,
-                        'note': IgnoredSyncItem.get_note('user', email) if is_ignored else None
+                        'note': IgnoredSyncItem.get_note('user', email, self.rule_id) if is_ignored else None
                     })
                     if is_ignored:
                         preview['ignored_items'].append({'type': 'user', 'identifier': email})
@@ -641,12 +675,12 @@ IT Department"""
                         break
                 
                 if gws_group is None:
-                    is_ignored = IgnoredSyncItem.is_ignored('group', sam_name)
+                    is_ignored = IgnoredSyncItem.is_ignored('group', sam_name, self.rule_id)
                     preview['groups_to_delete'].append({
                         'name': ad_group.get('name', sam_name),
                         'sam_name': sam_name,
                         'ignored': is_ignored,
-                        'note': IgnoredSyncItem.get_note('group', sam_name) if is_ignored else None
+                        'note': IgnoredSyncItem.get_note('group', sam_name, self.rule_id) if is_ignored else None
                     })
                     if is_ignored:
                         preview['ignored_items'].append({'type': 'group', 'identifier': sam_name})
@@ -707,10 +741,10 @@ IT Department"""
                 ident = ou_dn.strip().lower()
                 entry = {'name': self._ou_name(ou_dn), 'dn': ou_dn, 'identifier': ident,
                          'ignored': False, 'action': 'delete', 'remaining': 0}
-                if IgnoredSyncItem.is_ignored('ou', ident):
+                if IgnoredSyncItem.is_ignored('ou', ident, self.rule_id):
                     entry['ignored'] = True
                     entry['action'] = 'ignored'
-                    entry['note'] = IgnoredSyncItem.get_note('ou', ident)
+                    entry['note'] = IgnoredSyncItem.get_note('ou', ident, self.rule_id)
                     preview['ignored_items'].append({'type': 'ou', 'identifier': ident})
                 else:
                     remaining = [c for c in self.ad.get_ou_children(ou_dn) if c not in will_be_gone]
@@ -758,7 +792,7 @@ import threading
 _thread_local = threading.local()
 
 def get_sync_engine():
-    """Get or create a SyncEngine for the current thread"""
+    """Get or create a SyncEngine for the current thread (the default connectors, no rule)"""
     if not hasattr(_thread_local, 'engine') or _thread_local.engine is None:
         _thread_local.engine = SyncEngine()
     return _thread_local.engine

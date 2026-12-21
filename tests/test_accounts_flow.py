@@ -279,22 +279,25 @@ def every_protected_action_is_enforced_for_every_kind_of_account():
     for name, allowed in expected.items():
         sign_in_as(name)
         for method, path, needs in ROUTES:
-            r = H.client.open(path, method=method, json={})
+            r = H.api(method, path, {})
             denied = r.status_code == 403
             assert denied == (needs not in allowed), f'{name} {method} {path} needs {needs}: got {r.status_code}'
 
 def buttons_are_hidden_for_people_who_cannot_use_them():
     can = lambda page, key: re.search(rf'"{key}":\s*(true|false)', page).group(1) == 'true'
-    sign_in_as('viewer'); page = H.html(H.GET('/dashboard'))
+    # The pages leave out what someone cannot use; the API refuses it anyway (see the routes check above)
+    sign_in_as('viewer'); page = H.html(H.GET('/overview'))
     assert not can(page, 'create_user') and not can(page, 'delete_group') and not can(page, 'trigger_sync')
-    assert "showModal('addUserModal')" not in page and "showModal('addGroupModal')" not in page and 'id="syncButton"' not in page
-    assert 'onclick="confirmSync()"' not in page and re.search(r'id="emailToggleBtn"[^>]*disabled', page)
-    sign_in_as('helper'); page = H.html(H.GET('/dashboard'))
-    assert can(page, 'create_user') and not can(page, 'delete_user') and "showModal('addUserModal')" in page and 'id="syncButton"' not in page
-    sign_in_as('peek'); page = H.html(H.GET('/dashboard'))
-    assert 'id="syncButton"' in page and 'onclick="confirmSync()"' not in page
-    sign_in_as('admin'); page = H.html(H.GET('/dashboard'))
-    assert can(page, 'trigger_sync') and 'onclick="confirmSync()"' in page and "showModal('addUserModal')" in page
+    assert 'data-action="add-user"' not in page and 'id="syncButton"' not in page and 'id="confirmSyncBtn"' not in page
+    assert 'id="addBtn"' not in H.html(H.GET('/directory'))
+    sign_in_as('helper'); page = H.html(H.GET('/overview'))
+    assert can(page, 'create_user') and not can(page, 'delete_user') and 'data-action="add-user"' in page and 'id="syncButton"' not in page
+    assert 'id="addBtn"' in H.html(H.GET('/directory'))
+    sign_in_as('peek'); page = H.html(H.GET('/overview'))
+    assert 'id="syncButton"' in page and 'id="confirmSyncBtn"' not in page
+    assert re.search(r'id="emailToggleBtn"[^>]*disabled', page), 'previewing alone cannot choose to email passwords'
+    sign_in_as('admin'); page = H.html(H.GET('/overview'))
+    assert can(page, 'trigger_sync') and 'id="confirmSyncBtn"' in page and 'data-action="add-user"' in page
 
 def staff_see_no_settings_tabs():
     sign_in_as('viewer')

@@ -30,6 +30,7 @@ PERMISSIONS = [
     ('delete_group', 'Delete groups', 'Delete groups from Google Workspace'),
     ('preview_sync', 'Preview sync',  'See what a sync would change (look only)'),
     ('trigger_sync', 'Run sync',      'Apply a sync to Active Directory. Includes the ignore list and the email setting'),
+    ('view_activity', 'View activity', 'See and export the activity log (who did what, and sync results)'),
 ]
 ALL_PERMISSIONS = [key for key, _, _ in PERMISSIONS]
 SHORT_NAMES = {key: short for key, short, _ in PERMISSIONS}
@@ -51,7 +52,7 @@ def clean(permissions):
 
 
 def permission_set(acct):
-    """Every dashboard permission this account holds (viewing is separate and always on)"""
+    """Every permission this account holds (viewing is separate and always on)"""
     if acct.role in (OWNER, ADMIN):
         return set(ALL_PERMISSIONS)
     return set(clean(acct.assigned_permissions()))
@@ -66,7 +67,7 @@ def has_permission(acct, action):
 
 
 def flags(acct):
-    """{'create_user': True, ...} for the dashboard page"""
+    """{'create_user': True, ...} for the pages"""
     held = permission_set(acct)
     result = {key: key in held for key in ALL_PERMISSIONS}
     result['read'] = True
@@ -88,7 +89,7 @@ def summary(acct):
     if acct.role == OWNER:
         return 'Everything'
     if acct.role == ADMIN:
-        return 'Everything on the dashboard'
+        return 'Everything except accounts and integrations'
     return summary_of(acct.assigned_permissions())
 
 
@@ -149,6 +150,16 @@ def can_manage_connection(actor):
     return actor.role == OWNER
 
 
+def can_manage_integrations(actor):
+    """Adding, changing or removing a connection or a sync rule decides what gets written where: Owner only."""
+    return actor is not None and actor.is_active and actor.role == OWNER
+
+
+def can_test_integrations(actor):
+    """A connection test only reads, so admins may run it too"""
+    return actor is not None and actor.is_active and actor.role in (OWNER, ADMIN)
+
+
 def can_manage_branding(actor):
     """The logo and name shown on the public password reset page: Owner only"""
     return actor.role == OWNER
@@ -191,4 +202,9 @@ def capabilities(actor):
         'see_ignored': can_see_ignored(actor),
         'edit_ignored': can_edit_ignored(actor),
         'set_flags': can_set_admin_flags(actor),
+        'manage_integrations': can_manage_integrations(actor),
+        'test_integrations': can_test_integrations(actor),
+        'view_activity': has_permission(actor, 'view_activity'),
+        'export_directory': is_admin_class(actor) and actor.is_active,
+        'manage_ous': is_admin_class(actor) and actor.is_active,
     }

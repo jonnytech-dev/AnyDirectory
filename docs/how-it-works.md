@@ -1,18 +1,18 @@
 # How it works
 
-GWS2AD is a Flask web app (Python) with a SQLite database. It reads from Google Workspace, compares with Active Directory,
+AnyDirectory is a Flask web app (Python) with a SQLite database. It reads from Google Workspace, compares with Active Directory,
 shows you the difference, and applies it when you say so.
 
 ## The big idea
 
 ```
-Google Workspace  ──▶  GWS2AD  ──▶  Active Directory
+Google Workspace  ──▶  AnyDirectory  ──▶  Active Directory
   source of truth     compare       follows Google
                       + preview
 ```
 
 - **Google Workspace is the source of truth.** Active Directory follows it. Sync never changes Google.
-- **The dashboard edits Google directly.** Add User, Edit User, Add Group and so on call the Google Admin SDK, and the AD
+- **The Directory page edits Google directly.** Add User, Edit User, Add Group and so on call the Google Admin SDK, and the AD
   side is brought into line on the next sync (the exceptions are passwords, below, and creating users and groups).
 - **Add User and Add Group are all-or-nothing.** They create the account in Active Directory first, then in Google. If either
   fails, nothing is left behind: a failed Google step removes the AD copy again. The error says which system failed and why
@@ -27,7 +27,7 @@ Everything the app knows about the outside world comes through two "connectors":
 | Mode | Google connector | AD connector | Email |
 |---|---|---|---|
 | **Demo** (the default) | `mock_connectors.MockGWSConnector`, in memory | `MockADConnector`, in memory | Never sent; temp passwords are shown on screen |
-| **Live** | `GWSConnector`, Admin SDK | `ADConnector`, LDAPS | Sent through your SMTP server if the dashboard toggle is on |
+| **Live** | `GWSConnector`, Admin SDK | `ADConnector`, LDAPS | Sent through your SMTP server if the sync preview's email switch is on |
 
 The pretend AD reuses the real AD class's helpers (name cleaning, password generation, OU path calculation), so Demo works out
 the same OU placement Live would. The mode is stored in `connection_mode.json`. Anything missing, damaged or unrecognised means Demo.
@@ -61,7 +61,7 @@ The **Sync** button opens a preview first. Nothing changes until you press **Con
 - **Deletes come first**, in red, with a **Keep in AD** button on each one. It opens a small box where you can say **why** (optional, up to 200 characters). The note shows under the item once it is ignored. The confirm button turns red and shows the number, for example `Confirm sync (4 deletions)`.
 - **Creates, updates and membership** are below. Long lists show the first five with a "Show all" link, and these sections start closed unless they are short.
 - **Ignored** items sit at the bottom with **Stop ignoring**. **Not deleted yet: still in use** lists OUs that Google no longer has but that still hold something.
-- Everything on the ignore list is also in **Settings > Ignore list** (type, who added it, when, and the note), with search and a type filter. Notes can be added, changed or cleared there. The dashboard shows "N ignored" under the sync status.
+- Everything on the ignore list is also in **Settings > Ignore list** (type, who added it, when, and the note), with search and a type filter. Notes can be added, changed or cleared there. The sync preview links to it.
 
 ### Matching rules
 
@@ -111,7 +111,7 @@ The root OU's display name is not mirrored by default (it costs an extra Google 
 
 ## The directory cache
 
-Google's lists can lag a few seconds behind a change. If the dashboard re-read Google right after you added someone, they might not appear.
+Google's lists can lag a few seconds behind a change. If the app re-read Google right after you added someone, they might not appear.
 `directory_cache.py` holds users, groups and membership in memory (10-minute lifetime), and each change made through the app updates the
 cache in place. A "provisional" short lifetime of 20 seconds follows a change, so the next read double-checks Google. A sync clears it, which also
 picks up anything changed directly in the Google Admin console.

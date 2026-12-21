@@ -55,7 +55,7 @@ def with_nothing_set_the_page_shows_a_placeholder_and_the_new_wording():
     html = H.html(H.GET('/settings/branding'))
     assert 'No logo yet' in html and 'name="logo"' in html
     c, page = reset_start_page()
-    assert 'class="brand-logo placeholder"' in page and '<img' not in page and 'viewBox="0 0 56 52"' in page, 'the GWS2AD triangle is the fallback'
+    assert 'class="brand-logo placeholder"' in page and '<img' not in page and 'class="brand-mark"' in page, 'the AnyDirectory mark is the fallback'
     assert 'Active Directory' in page and 'Google Workspace' in page and 'Reset your password' in page
     assert 'network password' not in page.lower()
     assert c.get('/brand/logo').status_code == 404
@@ -80,7 +80,7 @@ def the_sign_in_page_and_the_dashboard_show_it_too():
     anon = env.flask_app.test_client()
     page = anon.get('/login').get_data(as_text=True)
     assert re.search(r'<img class="logo-img" src="/branding/logo\?v=\d+" alt="Example Org">', page), page[:600]
-    assert '<svg' not in page.split('login-logo')[1].split('</div>')[0], 'the GWS2AD triangle is replaced'
+    assert '<svg' not in page.split('login-logo')[1].split('</div>')[0], 'the AnyDirectory mark is replaced'
     r = anon.get('/branding/logo')                                         # public: the sign-in page needs it before sign-in
     assert r.status_code == 200 and r.mimetype == 'image/png' and r.headers['X-Content-Type-Options'] == 'nosniff'
     dash = H.html(H.GET('/dashboard'))
@@ -143,7 +143,8 @@ def removing_the_logo_brings_the_placeholder_back():
     c, page = reset_start_page()
     assert 'placeholder' in page and '<img' not in page
     assert env.flask_app.test_client().get('/branding/logo').status_code == 404
-    assert '<svg' in env.flask_app.test_client().get('/login').get_data(as_text=True).split('login-logo')[1], 'GWS2AD logo is back'
+    login = env.flask_app.test_client().get('/login').get_data(as_text=True)
+    assert 'auth-hero-mark' in login and 'class="logo-img"' not in login, 'the AnyDirectory mark is back'
 
 
 def only_the_owner_and_only_with_the_form_token():

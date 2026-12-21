@@ -14,7 +14,10 @@ import json
 class GWSConnector:
     """Google Workspace API connector"""
     
-    def __init__(self):
+    def __init__(self, cfg=None):
+        # cfg: one integration's settings. None means the settings saved by
+        # setup_secrets.py (the default "Google Workspace" integration).
+        self.cfg = GWS_CONFIG if cfg is None else dict(cfg)
         self.service = None
         self._connect()
     
@@ -28,9 +31,9 @@ class GWSConnector:
             ]
             
             credentials = Credentials.from_service_account_file(
-                GWS_CONFIG['key_path'],
+                self.cfg['key_path'],
                 scopes=scopes,
-                subject=GWS_CONFIG['subject']
+                subject=self.cfg['subject']
             )
             
             self.service = build('admin', 'directory_v1', credentials=credentials)
@@ -49,7 +52,7 @@ class GWSConnector:
             
             while True:
                 results = self.service.users().list(
-                    customer=GWS_CONFIG['customer'],
+                    customer=self.cfg['customer'],
                     maxResults=500,
                     pageToken=page_token,
                     projection='full'
@@ -94,6 +97,24 @@ class GWSConnector:
             'recoveryEmail': user.get('recoveryEmail', '') or '',
         }
 
+    def get_user(self, email):
+        """One user's name and OU, or None if Google has no such user."""
+        try:
+            user = self.service.users().get(userKey=email, projection='basic').execute()
+        except Exception as e:
+            if getattr(getattr(e, 'resp', None), 'status', None) == 404:
+                return None
+            raise Exception(f"Failed to look up {email} in Google Workspace: {e}")
+        name = user.get('name', {})
+        return {
+            'email': user.get('primaryEmail', ''),
+            'firstName': name.get('givenName', ''),
+            'lastName': name.get('familyName', ''),
+            'fullName': name.get('fullName', ''),
+            'orgUnitPath': user.get('orgUnitPath', '/'),
+            'suspended': bool(user.get('suspended', False)),
+        }
+
     def get_all_groups(self):
         """
         Fetch all groups from Google Workspace.
@@ -105,7 +126,7 @@ class GWSConnector:
             
             while True:
                 results = self.service.groups().list(
-                    customer=GWS_CONFIG['customer'],
+                    customer=self.cfg['customer'],
                     maxResults=500,
                     pageToken=page_token
                 ).execute()
@@ -135,7 +156,7 @@ class GWSConnector:
         """
         try:
             results = self.service.orgunits().list(
-                customerId=GWS_CONFIG['customer'],
+                customerId=self.cfg['customer'],
                 type='all'
             ).execute()
             
@@ -170,7 +191,7 @@ class GWSConnector:
     #     """
     #     try:
     #         result = self.service.orgunits().get(
-    #             customerId=GWS_CONFIG['customer'],
+    #             customerId=self.cfg['customer'],
     #             orgUnitPath='/'
     #         ).execute()
     #         return result.get('name', '')

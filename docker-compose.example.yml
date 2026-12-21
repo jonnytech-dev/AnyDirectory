@@ -1,0 +1,50 @@
+# AnyDirectory with Docker Compose. Copy to docker-compose.yml and adjust.
+#
+#   1. Make the encryption key once and keep it safe (it decrypts the settings):
+#        mkdir -p secrets
+#        docker run --rm python:3.12-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'" > secrets/secrets_key
+#   2. Put the first Owner password in secrets/owner_password (8+ characters).
+#      It is used only on the first start; delete the file afterwards.
+#   3. docker compose up -d --build
+#   4. Open https://<host>/ (admin) and https://<host>:8443/ (password reset).
+#
+# The image contains no secrets. The database, encrypted settings, logs, logo and
+# backups are in the "anydirectory-data" volume; certificates in "anydirectory-certs".
+# Put your own cert.pem and key.pem in that volume to replace the self-signed one.
+services:
+  anydirectory:
+    build: .
+    image: anydirectory:latest
+    restart: unless-stopped
+    ports:
+      - "443:4443"     # admin app
+      - "8443:8443"    # self-service password reset portal (HTTPS only, no admin pages)
+    environment:
+      SECRETS_KEY_FILE: /run/secrets/secrets_key
+      ANYDIRECTORY_OWNER_USERNAME: owner
+      ANYDIRECTORY_OWNER_PASSWORD_FILE: /run/secrets/owner_password
+      ANYDIRECTORY_HOSTNAME: anydirectory.example.com   # name(s) for the self-signed certificate, comma separated
+      # RESET_PORTAL: "false"                           # turn the reset portal off
+    secrets:
+      - secrets_key
+      - owner_password
+    volumes:
+      - anydirectory-data:/data
+      - anydirectory-certs:/certs
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+secrets:
+  secrets_key:
+    file: ./secrets/secrets_key
+  owner_password:
+    file: ./secrets/owner_password
+
+volumes:
+  anydirectory-data:
+  anydirectory-certs:

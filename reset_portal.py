@@ -78,7 +78,7 @@ APP_TITLE = 'Reset your password'
 ASSETS = {
     'favicon.svg': (APP_ROOT / 'static' / 'favicon.svg', 'image/svg+xml'),
     'reset.css': (APP_ROOT / 'static' / 'reset.css', 'text/css'),
-    'fonts/roboto-latin-wght-normal.woff2': (APP_ROOT / 'static' / 'fonts' / 'roboto-latin-wght-normal.woff2', 'font/woff2'),
+    'fonts/outfit-latin-wght.woff2': (APP_ROOT / 'static' / 'fonts' / 'outfit-latin-wght.woff2', 'font/woff2'),
 }
 
 _KEY = hashlib.sha256(b'gws2ad-reset-portal|' + str(Config.SECRET_KEY).encode()).digest()
@@ -603,7 +603,8 @@ def _quiet_handler():
 
 def find_certificate():
     """The certificate and key next to app.py (the same ones the dashboard uses), or None"""
-    cert, key = APP_ROOT / 'cert.pem', APP_ROOT / 'key.pem'
+    import paths
+    cert, key = paths.CERT_FILE, paths.KEY_FILE
     return (str(cert), str(key)) if cert.exists() and key.exists() else None
 
 

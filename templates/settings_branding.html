@@ -9,19 +9,19 @@
         </p>
         <ul class="settings-lead">
             <li><strong>Password reset page</strong>: the page your staff use to reset their own password (logo and name).</li>
-            <li><strong>Dashboard sign-in page</strong> (logo and name).</li>
+            <li><strong>Sign-in pages</strong> (logo and name).</li>
             <li><strong>Two-step sign-in pages</strong>: setting up and entering the code (logo and name).</li>
-            <li><strong>Dashboard top bar</strong>, on every dashboard page (logo, and the name under it).</li>
+            <li><strong>Top bar</strong>, on every page after sign-in (logo, and the name under it).</li>
         </ul>
         <p class="settings-lead">
-            Without a logo, these pages show the {{ app_name }} triangle.
+            Without a logo, these pages show the {{ app_name }} mark.
         </p>
 
         <div class="brand-preview">
             {% if brand.has_logo %}
                 <img src="{{ url_for('settings_branding_logo') }}?v={{ brand.logo_version }}" alt="Current logo" class="brand-preview-img">
             {% else %}
-                <p class="settings-lead">No logo yet. Every page shows the {{ app_name }} triangle.</p>
+                <p class="settings-lead">No logo yet. Every page shows the {{ app_name }} mark.</p>
             {% endif %}
         </div>
 

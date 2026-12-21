@@ -1,0 +1,108 @@
+{% extends "base.html" %}
+{% from "_ad_mark.html" import icon %}
+{% block title %}Integrations - {{ app_name }}{% endblock %}
+
+{% block content %}
+{% include "_page_data.html" %}
+<div class="page">
+    <div class="page-head">
+        <h1>Integrations</h1>
+        <div class="actions">
+            {% if page_caps.manage_integrations %}
+            <button type="button" class="btn btn-primary" id="addIntegrationBtn">{{ icon('plus') }} Add integration</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <section class="panel" style="margin-bottom:1.1rem" aria-label="Sync health">
+        <div class="panel-head" style="margin:0">
+            <div class="health-line" id="healthLine" aria-live="polite"><span class="pill s-off">Checking sync…</span></div>
+            <span class="spacer"></span>
+            {% if can.preview_sync %}<button type="button" class="btn" id="syncButton">{{ icon('sync') }} Preview sync</button>{% endif %}
+        </div>
+    </section>
+
+    <div class="int-grid" id="intGrid" style="margin-bottom:1.1rem">
+        <div class="int-card"><div class="skeleton" style="width:50%"></div></div>
+        <div class="int-card"><div class="skeleton" style="width:40%"></div></div>
+    </div>
+
+    <section class="panel" aria-labelledby="rulesTitle">
+        <div class="panel-head">
+            <h2 id="rulesTitle">Sync configuration</h2>
+            <span class="spacer"></span>
+            {% if page_caps.manage_integrations %}<button type="button" class="btn" id="addRuleBtn">{{ icon('swap') }} Add sync rule</button>{% endif %}
+        </div>
+        <div class="tabs" role="tablist" style="margin-bottom:.4rem"><button type="button" role="tab" aria-selected="true">Sync rules</button></div>
+        <div id="rules"><div class="skeleton" style="width:60%;margin:1rem 0"></div></div>
+        <p class="field-hint" style="margin-top:.8rem">Rules are one-way: the source is the source of truth and the destination follows it.
+            A destination can have only one rule and can never be a source, so two rules cannot undo each other or loop.
+            Rules run when someone with Run sync previews and applies them; scheduled runs are not available yet.</p>
+    </section>
+</div>
+
+{# ---- Add integration #}
+<dialog class="dlg wide" id="addDialog" aria-labelledby="addTitle">
+    <form class="dlg-inner" id="addForm" novalidate autocomplete="off">
+        <div class="dlg-head"><h2 id="addTitle">Add integration</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body">
+            <div id="addStep1">
+                <p class="muted">Choose what to connect. You can add more than one of the same kind, for example two Active Directory domains.</p>
+                <div class="type-grid" id="typeGrid"></div>
+            </div>
+            <div id="addStep2" hidden>
+                <div id="addTypeInfo" style="margin-bottom:1rem"></div>
+                <div class="form-group"><label class="form-label" for="addName">Connection name</label><input class="form-input" id="addName" maxlength="80" placeholder="For example: corp.example.com"></div>
+                <div id="addFields"></div>
+                <div class="form-group"><label class="form-label" for="addCode">Your current 6-digit code</label>
+                    <input class="form-input code-input-sm" id="addCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></div>
+                <p class="field-hint">Secrets are stored encrypted on the server and are never shown again. Adding a connection does not contact it; run Test connection afterwards.</p>
+                <p class="field-error" id="addErr" role="alert" hidden></p>
+            </div>
+        </div>
+        <div class="dlg-foot">
+            <button type="button" class="btn" id="addBack" hidden>Back</button>
+            <button type="button" class="btn" data-close>Cancel</button>
+            <button type="submit" class="btn btn-primary" id="addSave" hidden>Add integration</button>
+        </div>
+    </form>
+</dialog>
+
+{# ---- Settings for one integration (drawer) #}
+<dialog class="dlg drawer" id="settingsDialog" aria-labelledby="setTitle">
+    <form class="dlg-inner" id="setForm" novalidate autocomplete="off">
+        <div class="dlg-head"><h2 id="setTitle">Settings</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body" id="setBody"></div>
+        <div class="dlg-foot" id="setFoot"></div>
+    </form>
+</dialog>
+
+{# ---- Add sync rule #}
+<dialog class="dlg" id="ruleDialog" aria-labelledby="ruleTitle">
+    <form class="dlg-inner" id="ruleForm" novalidate>
+        <div class="dlg-head"><h2 id="ruleTitle">Add sync rule</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body">
+            <div class="form-group"><label class="form-label" for="ruleSource">Source (source of truth)</label><select class="form-select" id="ruleSource"></select></div>
+            <div class="form-group"><label class="form-label" for="ruleDest">Destination (follows the source)</label><select class="form-select" id="ruleDest"></select></div>
+            <div class="form-group"><label class="form-label" for="ruleName">Name (optional)</label><input class="form-input" id="ruleName" maxlength="80"></div>
+            <dl class="kv" style="margin-bottom:1rem">
+                <dt>Direction</dt><dd>One-way</dd>
+                <dt>Objects</dt><dd>Users, groups, group membership, organizational units</dd>
+                <dt>Conflicts</dt><dd>The source wins</dd>
+                <dt>Schedule</dt><dd>Manual (scheduled runs are not available yet)</dd>
+            </dl>
+            <div class="form-group"><label class="form-label" for="ruleCode">Your current 6-digit code</label><input class="form-input code-input-sm" id="ruleCode" inputmode="numeric" autocomplete="one-time-code" maxlength="7" placeholder="000000"></div>
+            <p class="field-hint">New rules start turned off. Preview them, then turn them on.</p>
+            <p class="field-error" id="ruleErr" role="alert" hidden></p>
+        </div>
+        <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary">Add rule</button></div>
+    </form>
+</dialog>
+
+{% if can.preview_sync %}{% include "_sync_dialog.html" %}{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if can.preview_sync %}<script src="{{ url_for('static', filename='js/sync.js') }}?v={{ asset_version('js/sync.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/integrations.js') }}?v={{ asset_version('js/integrations.js') }}"></script>
+{% endblock %}

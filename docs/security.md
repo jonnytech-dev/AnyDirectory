@@ -1,6 +1,6 @@
 # Security model
 
-GWS2AD holds the keys to your Google Workspace and can create, change and delete accounts in Active Directory, so the web app in
+AnyDirectory holds the keys to your Google Workspace and can create, change and delete accounts in Active Directory, so the web app in
 front of it is the sensitive part. This page says what is protected, how, and what is **not**.
 
 ## What is protected, and how
@@ -22,7 +22,8 @@ front of it is the sensitive part. This page says what is protected, how, and wh
 
 - **Sensitive actions re-ask for your own current code:** account and role changes, unlocks, resets, deletes, and the Demo / Live switch. A stolen browser session cannot quietly do them.
 - **The server enforces permissions on every request.** Hidden buttons are a convenience; calling the API directly without the permission is refused. The tests exercise every route for every kind of account.
-- **CSRF tokens** protect every form. The JSON `/api/...` routes rely on the `SameSite=Lax` session cookie and accept JSON bodies only (see limitations).
+- **CSRF tokens** protect every form, and every JSON API write must send the page's token in the `X-CSRF-Token` header; the session cookie is also `SameSite=Lax`.
+- **Browser security headers** on every admin page and API answer: a Content-Security-Policy (scripts only from the app, inline scripts only with a per-request nonce, no framing, no plugins), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`, a `Permissions-Policy` that turns off camera, microphone and location, and HSTS over HTTPS. The password reset page sends a stricter set of its own.
 - **One Owner**, enforced by a unique database index. Nobody can touch the Owner's account, and nobody can grant a permission they do not hold.
 - **Username and email changes need the current password.** Names that appear in the audit history cannot be reused.
 - **Pages that show secrets** (QR code, recovery codes, temporary passwords) are sent with `Cache-Control: no-store`, so the browser does not keep them.
@@ -53,10 +54,10 @@ Honest list. Some are fine for a small internal tool and some you may want to fi
 
 1. **`X-Forwarded-For` is trusted blindly** for the IP shown in the audit log (`auth.get_client_ip`). Anyone who can reach the app directly can write any address into it. Only trust it behind a reverse proxy that sets it.
 2. **No per-IP rate limiting.** Lockout is per account, so someone who knows a username can lock that person out for 15 minutes, repeatedly. It stops guessing, and it can be abused to annoy. Put the app on a network only admins can reach.
-3. **Email is a contact detail only** for dashboard accounts. The separate [password reset page](password-reset-portal.md) lets Google users reset their own AD and Google passwords with a code sent to their work email, so whoever can open that mailbox can reset both passwords. Google admins are excluded. The page is HTTPS only and does not start without a certificate.
-4. **The JSON API has no CSRF tokens.** It depends on `SameSite=Lax` cookies and JSON-only bodies, which together stop the ordinary cross-site tricks, but token-based protection would be stronger.
-5. **No `Content-Security-Policy`, frame or HSTS headers** are set by the app. Add them at a reverse proxy if you expose it beyond a trusted network.
-6. **It uses Flask's built-in server.** That is adequate for a handful of admins on an internal network. For more, run it behind a production server / reverse proxy.
+3. **Email is a contact detail only** for admin accounts. The separate [password reset page](password-reset-portal.md) lets Google users reset their own AD and Google passwords with a code sent to their work email, so whoever can open that mailbox can reset both passwords. Google admins are excluded. The page is HTTPS only and does not start without a certificate.
+4. **The Content-Security-Policy allows inline `style=""` attributes** (`style-src 'unsafe-inline'`). Scripts are strict: only files from `/static` and inline scripts carrying the page's one-time nonce run.
+5. **HSTS is sent only over HTTPS**, for one year, without `includeSubDomains`, so it cannot affect other sites on your domain.
+6. **`python app.py` uses Flask's built-in server.** That is adequate for a handful of admins on an internal network, and it is what the Windows install uses. The Docker image runs gunicorn instead (`wsgi.py`, `docker/gunicorn.conf.py`); on Linux without Docker you can run the same command.
 7. **Single instance only.** The directory cache and the unknown-name tracking live in process memory, and SQLite is the database. Do not run several copies against one database.
 8. **The first Owner password you typed during setup stays (encrypted) in `secrets.json.enc`.** It is only read on the very first start. Changing your password in the app does not change that stored copy, so never reuse the setup password anywhere else.
 9. **Anyone with write access to the app folder on the server** can flip the mode file, read the database, or run the emergency tools. Protect the folder with NTFS permissions ([deployment.md](deployment.md)).

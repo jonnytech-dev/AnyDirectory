@@ -124,6 +124,11 @@ class MockGWSConnector:
         with _lock:
             return [g for g, m in self.members.items() if user_email in m]
 
+    def get_user(self, email):
+        with _lock:
+            u = self._user(email or '')
+            return dict(u) if u else None
+
     # ---- writes ----
     def _user(self, email):
         return next((u for u in self.users if u['email'].lower() == email.lower()), None)
@@ -215,6 +220,7 @@ class MockADConnector(ADConnector):
     """
 
     def __init__(self):  # no LDAP connection
+        self.cfg = None              # the saved default settings (config.AD_CONFIG)
         self.conn = None
         self.reset()
 

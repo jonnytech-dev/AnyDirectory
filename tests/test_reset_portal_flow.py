@@ -181,7 +181,7 @@ def start_page_is_plain_and_locked_down():
     p = Person()
     r = p.get('/')
     html = p.html(r)
-    assert r.status_code == 200 and 'Send me a code' in html and 'type="email"' in html
+    assert r.status_code == 200 and 'Send verification code' in html and 'type="email"' in html
     assert '<script' not in html.lower(), 'no JavaScript at all'
     h = r.headers
     assert 'no-store' in h['Cache-Control'] and h['X-Frame-Options'] == 'DENY' and h['X-Content-Type-Options'] == 'nosniff'
@@ -208,7 +208,7 @@ def demo_mode_shows_the_code_and_the_right_code_opens_the_next_page():
     assert code and 'no email is sent' in page
     r = p.enter(code)
     assert r.status_code == 303 and r.headers['Location'].endswith('/new-password'), r.status_code
-    assert 'Choose your new password' in p.html(p.get('/new-password'))
+    assert 'Choose a new password' in p.html(p.get('/new-password'))
 
 
 def stored_values_are_only_hashes():
@@ -452,8 +452,8 @@ def the_pages_never_name_the_admin_panel_or_the_web_server():
     css = p.get('/assets/reset.css')
     assert css.status_code == 200 and 'gws' not in css.get_data(as_text=True).lower()
     assert 'Server' not in p.get('/').headers and 'werkzeug' not in str(p.get('/').headers).lower()
-    assert p.get('/assets/fonts/roboto-latin-wght-normal.woff2').status_code == 200
-    for path in ('/static/style.css', '/static/reset.css', '/assets/style.css', '/assets/../app.py', '/assets/fonts/Roboto-LICENSE.txt',
+    assert p.get('/assets/fonts/outfit-latin-wght.woff2').status_code == 200
+    for path in ('/static/style.css', '/static/reset.css', '/assets/style.css', '/assets/../app.py', '/assets/fonts/Outfit-LICENSE.txt', '/assets/fonts/roboto-latin-wght-normal.woff2',
                  '/admin', '/login', '/settings', '/api/users'):
         assert p.get(path).status_code in (404, 405), path
 
@@ -609,7 +609,7 @@ def it_starts_as_its_own_https_service_and_never_as_plain_http():
         ctx = ssl.create_default_context()
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
         body = urllib.request.urlopen(f'https://127.0.0.1:{port}/', timeout=5, context=ctx).read().decode()
-        assert 'Send me a code' in body
+        assert 'Send verification code' in body
         raw = urllib.request.urlopen(f'https://127.0.0.1:{port}/', timeout=5, context=ctx)
         assert 'Server' not in raw.headers or raw.headers['Server'] == 'web', raw.headers.get('Server')
         assert 'Python' not in str(raw.headers) and 'Werkzeug' not in str(raw.headers)

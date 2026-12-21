@@ -130,7 +130,7 @@
         {% endif %}
 
         <form method="POST" action="{{ url_for('settings_account_reset_2fa', account_id=target.id) }}" class="danger-row" autocomplete="off"
-              onsubmit="return confirm('Reset two-step verification for {{ target.username }}? They will set it up again at their next sign-in.');">
+              data-confirm="Reset two-step verification for {{ target.username }}? They will set it up again at their next sign-in.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div><strong>Reset two-step verification</strong><p class="field-hint">For someone who lost their phone and recovery codes. Their current sign-in ends and they set it up again.</p></div>
             <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-secondary">Reset two-step</button></div>
@@ -145,7 +145,7 @@
         </form>
 
         <form method="POST" action="{{ url_for('settings_account_delete', account_id=target.id) }}" class="danger-row" autocomplete="off"
-              onsubmit="return confirm('Delete {{ target.username }} for good? This cannot be undone.');">
+              data-confirm="Delete {{ target.username }} for good? This cannot be undone.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div><strong>Delete account</strong><p class="field-hint">Removes the account for good. Their past activity stays in the audit log.</p></div>
             <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-danger">Delete</button></div>
@@ -155,7 +155,7 @@
 </div>
 
 {% if can_edit %}
-<script>
+<script nonce="{{ csp_nonce() }}">
     (function () {
         var role = document.getElementById('role_choice');
         var permBox = document.getElementById('permBox');

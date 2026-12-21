@@ -7,8 +7,8 @@ so the rules are tested on their own (`tests/test_permissions.py`) and again thr
 
 | Role | How many | What it can do |
 |---|---|---|
-| **Owner** | Exactly one. The database itself refuses a second | Everything. Cannot be deleted, deactivated, demoted or edited by anyone, including the Owner. The only one who can switch Demo / Live and turn on the Admin switches below |
-| **Admin** | Any number | Everything on the dashboard: users, groups, sync (a "super user" of the data). **Accounts and Roles in Settings are hidden** unless the Owner turns on a switch |
+| **Owner** | Exactly one. The database itself refuses a second | Everything. Cannot be deleted, deactivated, demoted or edited by anyone, including the Owner. The only one who can switch Demo / Live, add, change or remove integrations and sync rules (each change also asks for the Owner's current 6-digit code), and turn on the Admin switches below |
+| **Admin** | Any number | Everything in Directory and sync, plus connection tests and the Activity log: users, groups, OUs, sync (a "super user" of the data). **Accounts and Roles in Settings are hidden** unless the Owner turns on a switch |
 | **Custom** | Any number | Only the permissions ticked for that one account |
 | **Named role** | Any number | A reusable set of permissions you create (for example "Help Desk"). Anyone in it gets exactly its permissions, and editing the role updates everyone in it at once |
 
@@ -34,9 +34,24 @@ Both are **off** when an Admin is created and only the Owner can change them.
 | Edit groups | Change a group, including who is in it |
 | Delete groups | Delete groups from Google Workspace |
 | Preview sync | See what a sync would change (look only). Also lets you read Settings > Ignore list |
-| Run sync | Apply a sync to AD. Includes changing the ignore list (Keep in AD, Stop ignoring, editing notes) and the email on/off setting. Implies Preview sync |
+| Run sync | Apply a sync to AD. Includes changing the ignore list (Keep, Stop ignoring, editing notes) and the email on/off setting. Implies Preview sync |
+| View activity | Open the Activity page: the audit log, its details and its CSV export |
 
-Everyone who can sign in can **view** the dashboard. Buttons a person cannot use are hidden, and the server refuses the request
+### What only the Owner and Admins can do
+
+These are not ticked per person; they follow the role.
+
+| Action | Owner | Admin | Others |
+|---|---|---|---|
+| Add, edit, remove integrations; add, edit, remove sync rules; turn an integration or its sync back on | Yes, with a fresh 6-digit code | No | No |
+| Turn an integration or its sync **off** | Yes (no code: it only stops things) | No | No |
+| Test a connection (read-only) | Yes | Yes | No |
+| Add or remove OUs on the Directory page | Yes | Yes | No |
+| Export the directory as CSV | Yes | Yes | No |
+
+A directory that is the destination of a sync rule (Active Directory by default) is read-only on the Directory page for everyone: change its source instead. Microsoft Entra ID and LDAP connections are read-only in this version.
+
+Everyone who can sign in can **view** the Overview and Directory. Buttons a person cannot use are hidden, and the server refuses the request
 anyway if someone calls the API directly. That is tested for every account type against every route.
 
 Managing accounts is never a permission a role can hold; it comes only from being the Owner or an Admin with the matching switch.

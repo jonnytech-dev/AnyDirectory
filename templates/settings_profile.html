@@ -21,12 +21,12 @@
                 {% if user.role == 'owner' %}
                     <p class="info-lead">Owner</p>
                     <ul class="info-list">
-                        <li>Everything on the dashboard</li>
+                        <li>Everything in Directory, Integrations tests and sync</li>
                         <li>Manage every account and role</li>
                         <li>This account can never be deleted, deactivated, or demoted</li>
                     </ul>
                 {% else %}
-                    {% if user.role == 'admin' %}<p class="info-lead">Admin: everything on the dashboard</p>{% endif %}
+                    {% if user.role == 'admin' %}<p class="info-lead">Admin: everything except managing accounts and integrations</p>{% endif %}
                     <ul class="info-list">
                         <li>View users and groups</li>
                         {% for key in my_permissions %}<li>{{ perm.SHORT_NAMES[key] }}</li>{% endfor %}

@@ -20,7 +20,7 @@ The key and the encrypted file are kept apart on purpose: having only one of the
 |---|---|
 | `python setup_secrets.py` | First run. Asks for the Owner username and password only. Creates `secrets.json.enc` and `.env`. Refuses to overwrite existing settings |
 | `python setup_secrets.py --live` | Adds the Google, AD and mail settings to the existing file |
-| `python setup_secrets.py --non-interactive` | First run for scripts and containers. Reads `GWS2AD_OWNER_USERNAME` and `GWS2AD_OWNER_PASSWORD` (8+ characters) |
+| `python setup_secrets.py --non-interactive` | First run for scripts and containers. Reads `ANYDIRECTORY_OWNER_USERNAME` and `ANYDIRECTORY_OWNER_PASSWORD` (8+ characters; the old `GWS2AD_OWNER_*` names still work) |
 
 > The Owner login from setup is used **once**, the first time the app starts with an empty database. Re-running setup with a
 > different password does not change an existing database. Change it in the app (Settings > Profile), or delete `gw2ad.db` to start clean.
@@ -48,8 +48,10 @@ The Settings > Connection page lists which Live values are still missing. Secret
 | Variable | Default | Meaning |
 |---|---|---|
 | `SECRETS_KEY` | (set by setup) | Decryption key for `secrets.json.enc` |
-| `GWS2AD_HOST` | `127.0.0.1` | Interface to listen on. `0.0.0.0` lets other computers reach it. Use HTTPS if you do |
-| `GWS2AD_PORT` | `5000` (`443` with HTTPS) | Port |
+| `ANYDIRECTORY_HOST` | `127.0.0.1` | Interface to listen on. `0.0.0.0` lets other computers reach it. Use HTTPS if you do. (`GWS2AD_HOST` still works) |
+| `ANYDIRECTORY_PORT` | `5000` (`443` with HTTPS) | Port. (`GWS2AD_PORT` still works) |
+| `ANYDIRECTORY_DATA_DIR` | next to `app.py` | Where the database, encrypted settings, logs, logo, backups and keys live (`/data` in Docker) |
+| `ANYDIRECTORY_CERT_DIR` | the data folder | Where `cert.pem` and `key.pem` live (`/certs` in Docker) |
 | `RESET_PORTAL` | on | `false` turns off the self-service password reset page |
 | `RESET_PORTAL_PORT` | `8443` | Port of the reset page. Always HTTPS, needs `cert.pem` and `key.pem` |
 | `RESET_TRUST_PROXY` | off | `true` behind a reverse proxy that sets `X-Forwarded-For` |
@@ -66,10 +68,10 @@ The Settings > Connection page lists which Live values are still missing. Secret
 | Password length | 12 to 128 | `passwords.py` |
 | Recovery codes | 10 per person | `twofa.py` |
 | `Users` / `Groups` OU names in AD | `Users`, `Groups` | `config.py` `AD_CONFIG` |
-| App name shown in pages | `GWS2AD` | `app.py` `APP_NAME` |
+| App name shown in pages | `AnyDirectory` | `app.py` `APP_NAME` |
 
 ## In the app
 
-- **Email notifications** (dashboard): on emails each new person their username and temporary password; off shows temporary passwords once on screen. Needs the "Run sync" permission to change.
+- **Email notifications** (switch at the bottom of the sync preview): on emails each new person their username and temporary password; off shows temporary passwords once on screen. Needs the "Run sync" permission to change.
 - **Ignore list** (sync preview and Settings > Ignore list): AD users, groups and OUs that a sync must not delete. In the preview, click **Keep in AD** (and say why, if you like; notes are up to 200 characters); ignored items move to an "Ignored" section at the bottom, where **Stop ignoring** undoes it. Settings > Ignore list shows all of them (type, who added it, when, note) with search, a type filter, **Edit note** and **Stop ignoring**. Needs "Preview sync" to read and "Run sync" to change.
 - **Settings > Connection** (Owner only): Run connection check, Go Live / Use Demo, Reset sample data.

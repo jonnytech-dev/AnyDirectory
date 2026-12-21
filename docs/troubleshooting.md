@@ -1,7 +1,7 @@
 # Troubleshooting
 
 **Start here:** Settings > Connection > *Run connection check* (Live mode, Owner). It signs in to Google, AD and the mail server and says which fails and why.
-Logs are in `logs/` and each sync prints a timestamped log in the dashboard.
+Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; the Activity page lists every event.
 
 ## The app will not start
 
@@ -52,7 +52,7 @@ Logs are in `logs/` and each sync prints a timestamped log in the dashboard.
 
 | Symptom | Fix |
 |---|---|
-| New users are not emailed | Is the dashboard's **Email notifications** toggle on? In Demo mode email is never sent |
+| New users are not emailed | Is the sync preview's **Email notifications** switch on? In Demo mode email is never sent |
 | Login refused by the mail server | Gmail needs 2-Step Verification and an **App Password**, not the account password |
 | Cannot connect | Allow outbound TCP to the mail server's port (587 by default) |
 | A temporary password was lost | They are shown once and never stored. Set a new one with **Edit User** |

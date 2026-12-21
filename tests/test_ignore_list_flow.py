@@ -16,7 +16,7 @@ H = T.Helpers(env)
 
 
 def api(method, path, body=None):
-    r = H.client.open(path, method=method, json=body)
+    r = H.api(method, path, body)
     return r.status_code, (r.get_json(silent=True) or {})
 
 

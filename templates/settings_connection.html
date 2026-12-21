@@ -46,7 +46,7 @@
     <div class="card {{ '' if is_demo else 'danger-card' }}">
         <h2 class="card-title">{{ 'Switch to Live' if is_demo else 'Switch back to Demo' }}</h2>
         <form method="POST" action="{{ url_for('settings_connection_mode') }}" class="danger-row" autocomplete="off"
-              onsubmit="return confirm('{{ 'Turn on Live mode? Syncs and edits will change your real systems.' if is_demo else 'Go back to Demo mode with sample data?' }}');">
+              data-confirm="{{ 'Turn on Live mode? Syncs and edits will change your real systems.' if is_demo else 'Go back to Demo mode with sample data?' }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="mode" value="{{ 'live' if is_demo else 'demo' }}">
             <div>

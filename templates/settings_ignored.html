@@ -5,8 +5,9 @@
     <div class="card">
         <h2 class="card-title">Ignore list</h2>
         <p class="settings-lead">
-            Anything on this list stays in Active Directory, even when it is not in Google Workspace.
-            The sync skips it until you remove it here. Add items from the sync preview with <strong>Keep in AD</strong>, and say why, so the next person knows.
+            Anything on this list stays in the sync destination (Active Directory by default), even when it is not in the source.
+            The sync skips it until you remove it here. Add items from the sync preview with <strong>Keep</strong>, and say why, so the next person knows.
+            Each sync rule has its own list.
         </p>
 
         {% if items %}
@@ -29,6 +30,7 @@
                     <tr>
                         <th>Type</th>
                         <th>Name</th>
+                        {% if rule_count > 1 %}<th>Sync rule</th>{% endif %}
                         <th>Added by</th>
                         <th>Added</th>
                         {% if caps.edit_ignored %}<th></th>{% endif %}
@@ -49,21 +51,24 @@
                                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                     <input type="hidden" name="type" value="{{ item.type }}">
                                     <input type="hidden" name="identifier" value="{{ item.identifier }}">
+                                    <input type="hidden" name="rule_id" value="{{ item.rule_id or '' }}">
                                     <input type="text" name="note" maxlength="200" value="{{ item.reason or '' }}" placeholder="Why is this ignored?" aria-label="Why is this ignored?">
                                     <button type="submit" class="btn btn-secondary btn-sm">Save</button>
                                 </form>
                             </details>
                             {% endif %}
                         </td>
+                        {% if rule_count > 1 %}<td>{{ item.rule_name or '-' }}</td>{% endif %}
                         <td>{{ item.added_by or '-' }}</td>
                         <td>{{ item.added_at[:10] if item.added_at else '-' }}</td>
                         {% if caps.edit_ignored %}
                         <td class="col-actions">
                             <form method="POST" action="{{ url_for('settings_ignored_remove') }}"
-                                  onsubmit="return confirm('Stop ignoring this? The next sync will treat it like anything else, and may delete it from AD.');">
+                                  data-confirm="Stop ignoring this? The next sync will treat it like anything else, and may delete it from the destination.">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="type" value="{{ item.type }}">
                                 <input type="hidden" name="identifier" value="{{ item.identifier }}">
+                                <input type="hidden" name="rule_id" value="{{ item.rule_id or '' }}">
                                 <button type="submit" class="btn btn-secondary btn-sm">Stop ignoring</button>
                             </form>
                         </td>
@@ -80,7 +85,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     const search = document.getElementById('ignoreSearch');
     if (!search) return;

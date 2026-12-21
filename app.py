@@ -1,12 +1,14 @@
 """
 app.py
 ======
-Main Flask application with all routes and API endpoints.
+AnyDirectory's main Flask application: sign-in, settings, and the original
+JSON API (/api/users, /api/groups, /api/sync...). The Overview, Directory,
+Integrations and Activity pages and their API live in blueprints/.
 """
 
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, make_response, abort, send_file
 from config import Config, APP_ROOT
-from database import db, init_db, Admin, Role, AuditLog, SyncStatus, IgnoredSyncItem, AppSettings
+from database import db, init_db, Admin, Role, AuditLog, SyncStatus, IgnoredSyncItem, AppSettings, SyncRule
 from auth import (login_required, permission_required, login_user, set_session, logout_user,
                   get_current_user, get_client_ip, complete_login, start_pending_login,
                   get_pending_admin, clear_pending_login, csrf_token, csrf_valid)
@@ -20,10 +22,13 @@ from sqlalchemy.exc import IntegrityError
 from functools import wraps
 from gws_connector import get_gws_connector
 from ad_connector import get_ad_connector, friendly_ad_error
-from sync_engine import get_sync_engine
-from directory_cache import DirectoryCache
+import integrations
+import sync_service
+import directory_service as ds
+import paths
 from datetime import datetime
 import json
+import secrets
 import os
 import re
 
@@ -37,7 +42,7 @@ app.config.from_object(Config)
 
 # Product name shown in the page titles, header, and footer. Change it
 # here and every page updates.
-APP_NAME = 'GWS2AD'
+APP_NAME = 'AnyDirectory'
 
 @app.context_processor
 def inject_app_name():
@@ -58,6 +63,40 @@ def public_brand_logo():
     response = send_file(branding.LOGO_FILE, mimetype='image/png', max_age=3600)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
+
+# ---------------------------------------------------------------- security headers
+# Every admin page and API answer carries them. Scripts run only from /static or
+# from an inline <script> holding this request's nonce; nothing is framed.
+def csp_nonce():
+    from flask import g
+    if not getattr(g, 'csp_nonce', None):
+        g.csp_nonce = secrets.token_urlsafe(16)
+    return g.csp_nonce
+
+
+@app.context_processor
+def inject_csp_nonce():
+    return {'csp_nonce': csp_nonce}
+
+
+@app.after_request
+def security_headers(response):
+    h = response.headers
+    h.setdefault('Content-Security-Policy',
+                 "default-src 'self'; "
+                 f"script-src 'self' 'nonce-{csp_nonce()}'; "
+                 "style-src 'self' 'unsafe-inline'; "          # style="" attributes only; no inline scripts
+                 "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+                 "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    h.setdefault('X-Frame-Options', 'DENY')
+    h.setdefault('X-Content-Type-Options', 'nosniff')
+    h.setdefault('Referrer-Policy', 'same-origin')
+    h.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()')
+    h.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
+    if request.is_secure:
+        h.setdefault('Strict-Transport-Security', 'max-age=31536000')
+    return response
+
 
 @app.context_processor
 def inject_mode():
@@ -103,11 +142,31 @@ with app.app_context():
 # made through this app, the matching directory_cache.* call below
 # updates the cache in place (rather than re-reading Google's lists,
 # which can lag for a few seconds after a change).
-directory_cache = DirectoryCache(get_gws_connector)
+directory_cache = integrations.legacy_gws_cache()     # shared with the Directory page
 
 def get_directory_cache():
     """Current users / groups / group_members_map (rebuilt only if empty or expired)."""
     return directory_cache.snapshot()
+
+# ============================================================
+#   CSRF FOR THE JSON API
+# ============================================================
+# Forms carry csrf_token (auth.csrf_valid). The JSON API's writes must carry
+# the same per-session token in an X-CSRF-Token header, which the pages read
+# from <meta name="csrf-token">. Another site cannot read that token, so it
+# cannot make a signed-in browser change anything. Reads (GET) are not checked.
+@app.before_request
+def check_api_csrf():
+    if not request.path.startswith('/api/') or request.method in ('GET', 'HEAD', 'OPTIONS'):
+        return None
+    if 'user_id' not in session:
+        return None                     # login_required answers (sign in again)
+    import hmac
+    sent = request.headers.get('X-CSRF-Token', '')
+    if not sent or not hmac.compare_digest(session.get('_csrf', ''), sent):
+        return jsonify({'error': 'This page is out of date. Reload it and try again.'}), 403
+    return None
+
 
 # Error handlers
 @app.errorhandler(404)
@@ -122,11 +181,21 @@ def internal_error(e):
 # AUTHENTICATION ROUTES
 # =====================================================================
 
+@app.route('/healthz', methods=['GET'])
+def healthz():
+    """Liveness for Docker and load balancers: answers only "ok", needs no sign-in, reveals nothing else"""
+    try:
+        db.session.execute(db.text('SELECT 1'))
+    except Exception:
+        return jsonify({'status': 'error'}), 503
+    return jsonify({'status': 'ok'})
+
+
 @app.route('/', methods=['GET'])
 def index():
-    """Redirect to dashboard if logged in, else to login"""
+    """Redirect to the overview if signed in, else to sign-in"""
     if get_current_user():
-        return redirect(url_for('dashboard'))
+        return redirect(url_for('pages.overview'))
     return redirect(url_for('login'))
 
 # =====================================================================
@@ -243,7 +312,7 @@ def login_verify():
                     _log(admin.username, '2fa_recovery_used', 'success',
                          {'codes_left': twofa.recovery_codes_left(admin.recovery_codes)})
                     return redirect(url_for('settings_profile', notice='recovery_used'))
-                return redirect(url_for('dashboard'))
+                return redirect(url_for('pages.overview'))
 
             _log(admin.username, 'login_2fa', 'failed', {'method': method})
             if twofa.lock_seconds_left(admin):
@@ -271,7 +340,7 @@ def login_setup():
             complete_login(admin)
             _log(admin.username, '2fa_enrolled', 'success')
             _log(admin.username, 'login', 'success', {'two_step': 'set up just now'})
-            return _render_recovery(codes, url_for('dashboard'), 'Continue to the dashboard')
+            return _render_recovery(codes, url_for('pages.overview'), 'Continue to the Overview')
         error = 'That code is not correct, or this setup expired. Check the current code in your app and try again.'
 
     secret = twofa.current_pairing_secret(admin)
@@ -324,10 +393,9 @@ def logout():
 @app.route('/dashboard', methods=['GET'])
 @login_required
 def dashboard():
-    """Main dashboard"""
-    user = get_current_user()
-    sync_status = SyncStatus.get_or_create()
-    return render_template('dashboard.html', user=user, sync_status=sync_status, can=permissions.flags(user))
+    """The old address of the home page. It shows the Overview."""
+    from blueprints.pages import render_overview
+    return render_overview()
 
 @app.route('/how-it-works', methods=['GET'])
 @login_required
@@ -362,8 +430,8 @@ NOTICES = {
     'now_live': ('success', 'Live mode is on. The app now reads and changes your real Google Workspace and Active Directory.'),
     'now_demo': ('success', 'Demo mode is on. The app uses sample data again and cannot change anything real.'),
     'demo_reset': ('success', 'Sample data was reset.'),
-    'branding_saved': ('success', 'Branding saved. The password reset page, sign-in pages and dashboard top bar now use it.'),
-    'logo_removed': ('success', 'Logo removed. The password reset page, sign-in pages and dashboard top bar show the triangle again.'),
+    'branding_saved': ('success', 'Branding saved. The password reset page, sign-in pages and top bar now use it.'),
+    'logo_removed': ('success', 'Logo removed. The password reset page, sign-in pages and top bar show the AnyDirectory mark again.'),
 }
 
 USERNAME_PATTERN = re.compile(r'^[A-Za-z0-9._-]{3,40}$')
@@ -979,9 +1047,21 @@ def settings_ignored():
     user = get_current_user()
     return render_template(
         'settings_ignored.html', user=user, tab='ignored',
-        items=IgnoredSyncItem.get_all_ignored(),
+        items=IgnoredSyncItem.get_all_ignored(all_rules=True), rule_count=SyncRule.query.count(),
         notice=NOTICES.get(request.args.get('notice')),
     )
+
+
+def _ignored_rule_from_form():
+    """The sync rule an Ignore list form names (the default rule when it names none). None = not a real rule."""
+    raw = request.form.get('rule_id', '')
+    if not raw:
+        return SyncRule.default_id()
+    try:
+        rule = db.session.get(SyncRule, int(raw))
+    except ValueError:
+        return None
+    return rule.id if rule else None
 
 @app.route('/settings/ignored/remove', methods=['POST'])
 @settings_access(permissions.can_edit_ignored)
@@ -992,16 +1072,17 @@ def settings_ignored_remove():
         abort(400)
     item_type = request.form.get('type', '')
     identifier = request.form.get('identifier', '')
-    if item_type not in ('user', 'group', 'ou') or not identifier:
+    rule_id = _ignored_rule_from_form()
+    if item_type not in ('user', 'group', 'ou') or not identifier or rule_id is None:
         abort(400)
-    IgnoredSyncItem.remove_ignored_item(item_type, identifier)
+    IgnoredSyncItem.remove_ignored_item(item_type, identifier, rule_id=rule_id)
     AuditLog.log_action(
         admin_username=user.username,
         action='remove_ignored_item',
         target=f'{item_type}:{identifier}',
         status='success',
         details={'from': 'ignore list page'},
-        source=get_client_ip()
+        source=get_client_ip(), rule_id=rule_id
     )
     return redirect(url_for('settings_ignored', notice='ignore_removed'))
 
@@ -1014,13 +1095,15 @@ def settings_ignored_note():
         abort(400)
     item_type = request.form.get('type', '')
     identifier = request.form.get('identifier', '')
-    if item_type not in ('user', 'group', 'ou') or not identifier:
+    rule_id = _ignored_rule_from_form()
+    if item_type not in ('user', 'group', 'ou') or not identifier or rule_id is None:
         abort(400)
     try:
-        saved = IgnoredSyncItem.set_note(item_type, identifier, request.form.get('note', ''))
+        saved = IgnoredSyncItem.set_note(item_type, identifier, request.form.get('note', ''), rule_id=rule_id)
     except ValueError as e:
         return render_template('settings_ignored.html', user=user, tab='ignored',
-                               items=IgnoredSyncItem.get_all_ignored(), notice=('error', str(e))), 400
+                               items=IgnoredSyncItem.get_all_ignored(all_rules=True), rule_count=SyncRule.query.count(),
+                               notice=('error', str(e))), 400
     if not saved:
         abort(404)
     AuditLog.log_action(
@@ -1028,7 +1111,7 @@ def settings_ignored_note():
         action='edit_ignored_note',
         target=f'{item_type}:{identifier}',
         status='success',
-        details={'note': IgnoredSyncItem.get_note(item_type, identifier)},
+        details={'note': IgnoredSyncItem.get_note(item_type, identifier, rule_id=rule_id)},
         source=get_client_ip()
     )
     return redirect(url_for('settings_ignored', notice='ignore_note_saved'))
@@ -1182,64 +1265,11 @@ def forbidden(error):
 @login_required
 def api_sync_status():
     """
-    Get current sync status. Runs a live GWS-vs-AD comparison on every
-    call (reusing the same diff logic as the sync preview) rather than
-    trusting a cached DB flag - that flag only used to update when an
-    actual sync ran, so it went stale the moment anything changed on
-    either side outside of a sync (e.g. deleting a group directly in AD).
+    Health of the default sync rule (Google Workspace to Active Directory),
+    checked live with a read-only comparison on every call. The per-rule
+    version is /api/v2/sync/health.
     """
-    stored_status = SyncStatus.get_or_create()
-    response = stored_status.to_dict()
-    
-    engine = get_sync_engine()
-    preview = engine.get_sync_preview()
-    
-    if preview.get('error'):
-        response['status'] = 'error'
-        response['last_error'] = preview['error']
-    else:
-        # Deletions on the ignore list are intentionally not being acted
-        # on, so they shouldn't count as "out of sync" - only actionable
-        # differences do. Creates/updates aren't subject to the ignore
-        # list (it only ever applies to deletions), so those count as-is.
-        actionable_users_to_delete = [u for u in preview['users_to_delete'] if not u.get('ignored')]
-        actionable_groups_to_delete = [g for g in preview['groups_to_delete'] if not g.get('ignored')]
-        ous_to_delete = preview.get('ous_to_delete', [])
-        actionable_ous_to_delete = [o for o in ous_to_delete if o.get('action') == 'delete']
-        ignored_count = (len(preview['users_to_delete']) - len(actionable_users_to_delete)) + \
-                        (len(preview['groups_to_delete']) - len(actionable_groups_to_delete)) + \
-                        len([o for o in ous_to_delete if o.get('ignored')])
-        
-        # Group membership changes are real differences too: the preview lists
-        # them and the sync applies them, so "Synced" must not hide them.
-        membership_changes = preview.get('group_membership_changes', [])
-
-        total_diffs = (
-            len(preview['users_to_create']) + len(preview['users_to_update']) +
-            len(preview.get('ous_to_create', [])) +
-            len(actionable_users_to_delete) + len(preview['groups_to_create']) +
-            len(preview['groups_to_update']) + len(actionable_groups_to_delete) +
-            len(actionable_ous_to_delete) + len(membership_changes)
-        )
-        if total_diffs == 0:
-            response['status'] = 'synced'
-            response['last_error'] = (
-                f"{ignored_count} item(s) on the ignore list are excluded from deletion"
-                if ignored_count > 0 else None
-            )
-        else:
-            response['status'] = 'out_of_sync'
-            response['last_error'] = (
-                f"{total_diffs} difference(s) found - "
-                f"{len(preview['users_to_create']) + len(preview['groups_to_create']) + len(preview.get('ous_to_create', []))} to create, "
-                f"{len(preview['users_to_update']) + len(preview['groups_to_update'])} to update, "
-                f"{len(actionable_users_to_delete) + len(actionable_groups_to_delete) + len(actionable_ous_to_delete)} to delete"
-                + (f", {len(membership_changes)} group membership change(s)" if membership_changes else "")
-            )
-    
-    response['ignored_count'] = 0 if preview.get('error') else ignored_count
-    response['last_checked_time'] = datetime.utcnow().isoformat()
-    return jsonify(response)
+    return jsonify(sync_service.legacy_status_response(integrations.default_rule()))
 
 @app.route('/api/settings/email', methods=['GET'])
 @login_required
@@ -1271,14 +1301,42 @@ def api_toggle_email_settings():
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
+def _rule_from_request():
+    """The sync rule a request names (?rule= or JSON rule_id), or the default rule"""
+    raw = request.args.get('rule')
+    if raw is None and request.is_json:
+        raw = (request.get_json(silent=True) or {}).get('rule_id')
+    if raw in (None, ''):
+        return integrations.default_rule(), None
+    rule = integrations.get_rule(raw)
+    if rule is None:
+        return None, (jsonify({'error': 'Unknown sync rule.'}), 404)
+    return rule, None
+
+
 @app.route('/api/sync-preview', methods=['GET'])
 @login_required
 @permission_required('preview_sync')
 def api_sync_preview():
-    """Get preview of what will be synced and deleted"""
+    """What a sync of the rule would create, change and delete. Changes nothing."""
+    rule, err = _rule_from_request()
+    if err:
+        return err
+    if rule is None:
+        return jsonify({'error': 'There is no sync rule. Add one on the Integrations page.'}), 400
+    ok, reason = integrations.rule_runnable(rule)
+    if not ok:
+        return jsonify({'error': reason}), 400
     try:
-        engine = get_sync_engine()
-        preview = engine.get_sync_preview()
+        preview = integrations.sync_engine_for(rule).get_sync_preview()
+        preview['rule'] = integrations.rule_public(rule)
+        preview['counts'] = {k: v for k, v in sync_service.summarize(preview).items() if k != '_legacy'} \
+            if not preview.get('error') else None
+        user = get_current_user()
+        AuditLog.log_action(admin_username=user.username, action='sync_preview', target=f'rule:{rule.id}',
+                            status='failed' if preview.get('error') else 'success',
+                            details={'counts': preview.get('counts'), 'error': preview.get('error')},
+                            source=get_client_ip(), rule_id=rule.id, integration_id=rule.destination_id)
         return jsonify(preview)
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -1287,63 +1345,67 @@ def api_sync_preview():
 @login_required
 @permission_required('preview_sync')
 def api_get_ignored_items():
-    """Get list of ignored sync items"""
-    ignored = IgnoredSyncItem.get_all_ignored()
-    return jsonify({'ignored_items': ignored})
+    """Items a sync rule will never delete (all rules unless ?rule= is given)"""
+    raw = request.args.get('rule')
+    if raw:
+        rule = integrations.get_rule(raw)
+        if not rule:
+            return jsonify({'error': 'Unknown sync rule.'}), 404
+        return jsonify({'ignored_items': IgnoredSyncItem.get_all_ignored(rule.id)})
+    return jsonify({'ignored_items': IgnoredSyncItem.get_all_ignored(all_rules=True)})
 
 @app.route('/api/ignored-items', methods=['POST'])
 @login_required
 @permission_required('trigger_sync')
 def api_add_ignored_item():
-    """Add an item to ignore list"""
+    """Keep an item in the destination: the rule will never delete it"""
     user = get_current_user()
-    data = request.get_json()
-    
+    data = request.get_json(silent=True) or {}
+    rule, err = _rule_from_request()
+    if err:
+        return err
+    if rule is None:
+        return jsonify({'error': 'There is no sync rule.'}), 400
+
     item_type = data.get('type')  # 'user', 'group' or 'ou'
     item_identifier = data.get('identifier')  # email or name
     reason = data.get('reason')
-    
-    if not all([item_type, item_identifier]):
+
+    if not all([item_type, item_identifier]) or not isinstance(item_identifier, str):
         return jsonify({'error': 'Missing type or identifier'}), 400
     if item_type not in ('user', 'group', 'ou'):
         return jsonify({'error': 'Type must be user, group or ou'}), 400
-    
+    if len(item_identifier) > 400:
+        return jsonify({'error': 'That identifier is too long.'}), 400
+
     try:
         reason = IgnoredSyncItem.clean_note(reason)
     except ValueError as e:
         return jsonify({'error': str(e)}), 400
-    
+
     try:
-        IgnoredSyncItem.add_ignored_item(item_type, item_identifier, reason, user.username)
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='add_ignored_item',
-            target=f'{item_type}:{item_identifier}',
-            status='success',
-            details={'reason': reason},
-            source=get_client_ip()
-        )
+        IgnoredSyncItem.add_ignored_item(item_type, item_identifier, reason, user.username, rule.id)
+        AuditLog.log_action(admin_username=user.username, action='add_ignored_item', target=f'{item_type}:{item_identifier}',
+                            status='success', details={'reason': reason}, source=get_client_ip(),
+                            rule_id=rule.id, integration_id=rule.destination_id)
         return jsonify({'success': True, 'message': f'Added {item_identifier} to ignore list'})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
 
-@app.route('/api/ignored-items/<item_type>/<item_identifier>', methods=['DELETE'])
+@app.route('/api/ignored-items/<item_type>/<path:item_identifier>', methods=['DELETE'])
 @login_required
 @permission_required('trigger_sync')
 def api_remove_ignored_item(item_type, item_identifier):
-    """Remove an item from ignore list"""
+    """Take an item off a rule's ignore list"""
     user = get_current_user()
-    
+    rule, err = _rule_from_request()
+    if err:
+        return err
+    rule_id = rule.id if rule else None
     try:
-        IgnoredSyncItem.remove_ignored_item(item_type, item_identifier)
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='remove_ignored_item',
-            target=f'{item_type}:{item_identifier}',
-            status='success',
-            details={},
-            source=get_client_ip()
-        )
+        IgnoredSyncItem.remove_ignored_item(item_type, item_identifier, rule_id)
+        AuditLog.log_action(admin_username=user.username, action='remove_ignored_item', target=f'{item_type}:{item_identifier}',
+                            status='success', details={}, source=get_client_ip(), rule_id=rule_id)
         return jsonify({'success': True, 'message': f'Removed {item_identifier} from ignore list'})
     except Exception as e:
         return jsonify({'error': str(e)}), 500
@@ -1352,51 +1414,45 @@ def api_remove_ignored_item(item_type, item_identifier):
 @login_required
 @permission_required('trigger_sync')
 def api_trigger_sync():
-    """Trigger a manual sync"""
+    """Apply a sync rule (the default rule unless rule_id is given). The page asks for confirmation first."""
     user = get_current_user()
-    
+    rule, err = _rule_from_request()
+    if err:
+        return err
+    if rule is None:
+        return jsonify({'success': False, 'error': 'There is no sync rule. Add one on the Integrations page.'}), 400
+    ok, reason = integrations.rule_runnable(rule)
+    if not ok:
+        return jsonify({'success': False, 'error': reason}), 400
+
     try:
-        engine = get_sync_engine()
-        success, differences = engine.sync()
-        
-        # A sync only writes to AD, so the cached Google data hasn't
-        # changed - but it's a natural moment to re-check it against
-        # Google, which also corrects anything changed outside this app
-        # (e.g. directly in the Google Admin console).
-        directory_cache.invalidate(provisional=False)
-        
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='trigger_sync',
-            target='system',
-            status='success' if success else 'failed',
-            details={'differences': differences, 'logs': engine.sync_log[:10]},
-            source=get_client_ip()
-        )
-        
-        status = SyncStatus.get_or_create()
-        return jsonify({
-            'success': success,
-            'status': status.to_dict(),
-            'logs': engine.sync_log[-20:],  # Last 20 log lines
-            'differences': differences,  # per-item outcomes, including any *_failed entries
-            # Temp passwords for users created while email is disabled.
-            # Deliberately NOT included in AuditLog.log_action above (or
-            # anywhere else) - this is a one-time, in-memory-only handoff
-            # to the admin who triggered this specific sync, not
-            # something that should ever be persisted or logged.
-            'pending_credentials': engine.pending_credentials
-        })
+        success, differences, engine = sync_service.run(rule)
+    except RuntimeError:
+        return jsonify({'success': False, 'error': 'A sync of this rule is already running. Wait for it to finish.'}), 409
     except Exception as e:
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='trigger_sync',
-            target='system',
-            status='failed',
-            details={'error': str(e)},
-            source=get_client_ip()
-        )
+        AuditLog.log_action(admin_username=user.username, action='trigger_sync', target=f'rule:{rule.id}', status='failed',
+                            details={'error': str(e)}, source=get_client_ip(), rule_id=rule.id, integration_id=rule.destination_id)
         return jsonify({'success': False, 'error': str(e)}), 500
+
+    failed = [d for d in (differences or []) if str(d.get('action', '')).endswith('_failed')]
+    AuditLog.log_action(
+        admin_username=user.username, action='trigger_sync', target=f'rule:{rule.id}',
+        status=('failed' if not success else 'partial' if failed else 'success'),
+        details={'differences': differences, 'logs': engine.sync_log[:10]},
+        source=get_client_ip(), rule_id=rule.id, integration_id=rule.destination_id)
+
+    status = SyncStatus.get_or_create()
+    return jsonify({
+        'success': success,
+        'partial': bool(failed),
+        'status': status.to_dict(),
+        'logs': engine.sync_log[-20:],  # Last 20 log lines
+        'differences': differences,  # per-item outcomes, including any *_failed entries
+        # Temp passwords for users created while email is disabled.
+        # Deliberately NOT included in the audit log (or anywhere else):
+        # a one-time, in-memory handoff to the person who ran this sync.
+        'pending_credentials': engine.pending_credentials
+    })
 
 # =====================================================================
 # API: USERS
@@ -1456,47 +1512,28 @@ def api_get_user(email):
         return jsonify({'error': str(e)}), 500
 
 
-def friendly_gws_error(error_str, what='', name=''):
-    """Plain reason for a failed Google Workspace call. Keeps the raw text at the end so nothing is hidden."""
-    low = error_str.lower()
-    if 'invalid password' in low:
-        why = 'Google Workspace rejected the password (it needs at least 8 characters)'
-    elif 'duplicate' in low or 'already exists' in low or 'entity already exists' in low:
-        why = f'{what or "It"} {name} already exists in Google Workspace'.replace('  ', ' ')
-    elif 'invalid email' in low or 'invalid primaryemail' in low or 'invalid group email' in low:
-        why = f'Google Workspace says the address {name} is not valid (check the domain)'
-    elif 'unauthorized' in low or 'forbidden' in low or 'not authorized' in low or 'insufficient permission' in low:
-        why = 'The Google service account is not authorized for this. Check its domain-wide delegation and scopes'
-    elif 'unauthenticated' in low or 'invalid_grant' in low:
-        why = 'Google Workspace sign-in failed. Check the service account key and delegated admin'
-    elif 'deadline' in low or 'timed out' in low or 'timeout' in low or 'connection' in low:
-        why = 'Google Workspace could not be reached or timed out'
-    else:
-        why = 'Google Workspace refused the request'
-    return f"{why}. [{error_str[:300]}]"
+friendly_gws_error = ds.friendly_gws_error
+create_in_both = ds.create_in_both
 
 
-def create_in_both(kind, label, create_ad, create_gws, delete_ad):
-    """
-    All-or-nothing create across Active Directory and Google Workspace.
-    Active Directory goes first because its rules (password policy, names, OUs) are the stricter
-    ones and its connector cleans up after itself. Google goes second. If Google fails, what was
-    made in AD is deleted again. Returns (ok, message, details).
-    """
-    ok, ad_error = create_ad()
-    if not ok:
-        return False, f"Not created. {kind} failed in Active Directory: {ad_error} Nothing was created in Google Workspace.", {'failed_in': 'Active Directory', 'error': ad_error}
-    try:
-        create_gws()
-    except Exception as e:
-        gws_error = friendly_gws_error(str(e), kind, label)
-        removed, remove_error = delete_ad()
-        if removed:
-            tail = 'The copy made in Active Directory was removed again, so nothing was created anywhere.'
-        else:
-            tail = f'The copy already made in Active Directory could NOT be removed ({remove_error}). Delete it by hand so the two stay consistent.'
-        return False, f"Not created. {kind} failed in Google Workspace: {gws_error} {tail}", {'failed_in': 'Google Workspace', 'error': gws_error, 'ad_rolled_back': bool(removed)}
-    return True, '', {}
+def _default_pair():
+    """(Google connector, the AD it is paired with by the default rule or None)"""
+    gws = get_gws_connector()
+    rule = integrations.default_rule()
+    ad = get_ad_connector() if rule is not None and rule.destination and rule.destination.config_source == 'legacy' else None
+    if rule is not None and rule.destination and rule.destination.config_source != 'legacy':
+        ad = integrations.provider_for(rule.destination).connector()
+    return gws, ad, rule
+
+
+def _finish(user, action, target, result, rule=None):
+    status, body, audit_status, details = result
+    if audit_status:
+        AuditLog.log_action(admin_username=user.username, action=action, target=target, status=audit_status,
+                            details=details, source=get_client_ip(),
+                            integration_id=rule.source_id if rule else None, rule_id=rule.id if rule else None)
+    return jsonify(body), status
+
 
 @app.route('/api/users', methods=['POST'])
 @login_required
@@ -1504,273 +1541,42 @@ def create_in_both(kind, label, create_ad, create_gws, delete_ad):
 def api_create_user():
     """Create a new user in Active Directory AND Google Workspace, or in neither"""
     user = get_current_user()
-    data = request.get_json() or {}
-    
-    email = data.get('email', '').strip()
-    first_name = data.get('firstName', '').strip()
-    last_name = data.get('lastName', '').strip()
-    password = data.get('password', '').strip()
-    confirm = data.get('confirmPassword')
-    org_unit_path = data.get('orgUnitPath', '/').strip() or '/'
-    groups = data.get('groups', [])  # List of group emails
-    
-    if not all([email, first_name, last_name, password]):
-        return jsonify({'error': 'Missing required fields (email, first name, last name, password)'}), 400
-    if confirm is None or confirm.strip() != password:
-        return jsonify({'error': 'The two passwords do not match. Nothing was created.'}), 400
-    
-    def fail(message, details):
-        AuditLog.log_action(admin_username=user.username, action='create_user', target=f'user:{email}',
-                            status='failed', details=details, source=get_client_ip())
-        return jsonify({'error': message}), 400
-    
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip() if isinstance(data.get('email'), str) else ''
     try:
-        gws = get_gws_connector()
-        ad = get_ad_connector()
+        gws, ad, rule = _default_pair()
     except Exception as e:
-        msg = f'Not created. Could not connect to a directory: {str(e)[:200]}'
-        return fail(msg, {'error': str(e)})
-    
-    # Look first, so we never touch an account that already exists on either side
-    try:
-        if gws.get_user_security_info(email):
-            return fail(f'Not created. {email} already exists in Google Workspace. Nothing was created.', {'error': 'exists in Google Workspace'})
-    except Exception as e:
-        return fail(f'Not created. Google Workspace could not be checked: {friendly_gws_error(str(e))} Nothing was created.', {'error': str(e)})
-    try:
-        if ad.has_user(email):
-            return fail(f'Not created. {email} already exists in Active Directory. Nothing was created.', {'error': 'exists in Active Directory'})
-    except Exception as e:
-        return fail(f'Not created. Active Directory could not be checked: {friendly_ad_error(e)} Nothing was created.', {'error': str(e)})
-    
-    def create_ad():
-        ok, _temp, error = ad.create_user(email, first_name, last_name, f'{first_name} {last_name}'.strip(),
-                                          org_unit_path, '', password=password)
-        return ok, error
-    
-    ok, message, details = create_in_both(
-        'User', email,
-        create_ad,
-        lambda: gws.create_user(email, first_name, last_name, password, org_unit_path),
-        lambda: ad.delete_user(email),
-    )
-    if not ok:
-        return fail(message, details)
-    
-    # Group membership is added in Google now; Active Directory groups follow on the next sync.
-    # A failed membership does not undo the user, but it is reported.
-    added_groups, group_problems = [], []
-    for group_email in groups:
-        try:
-            gws.add_user_to_group(email, group_email)
-            added_groups.append(group_email)
-        except Exception as group_error:
-            group_problems.append(group_email)
-            print(f"[WARN] Failed to add {email} to {group_email}: {group_error}")
-    
-    directory_cache.user_created(email, first_name, last_name, org_unit_path, added_groups)
-    
-    AuditLog.log_action(
-        admin_username=user.username,
-        action='create_user',
-        target=f'user:{email}',
-        status='success',
-        details={'firstName': first_name, 'lastName': last_name, 'groups': added_groups, 'created_in': 'Active Directory and Google Workspace'},
-        source=get_client_ip()
-    )
-    text = f'User {email} created in Active Directory and Google Workspace.'
-    if group_problems:
-        text += ' These groups could not be joined, add them from Edit User: ' + ', '.join(group_problems) + '.'
-    return jsonify({'success': True, 'message': text, 'groupProblems': group_problems})
+        AuditLog.log_action(admin_username=user.username, action='create_user', target=f'user:{email}', status='failed',
+                            details={'error': str(e)}, source=get_client_ip())
+        return jsonify({'error': f'Not created. Could not connect to a directory: {str(e)[:200]}'}), 400
+    return _finish(user, 'create_user', f'user:{email}', ds.gws_create_user(gws, ad, directory_cache, data), rule)
 
 @app.route('/api/users/<email>', methods=['PUT'])
 @login_required
 @permission_required('edit_user')
 def api_update_user(email):
-    """Update a user in both GWS and AD (name, password, group membership)"""
+    """Update a user in Google (name, password, OU, groups); a new password also goes to AD"""
     user = get_current_user()
-    data = request.get_json()
-    
+    data = request.get_json(silent=True) or {}
     try:
-        gws = get_gws_connector()
-        ad = get_ad_connector()
-        warnings = []
-        
-        # Fetch current GWS record now - used as a fallback for name info
-        # if we need to create this user in AD to keep the password in sync
-        gws_user = gws.service.users().get(userKey=email).execute()
-        gws_name = gws_user.get('name', {})
-        fallback_first_name = data.get('firstName') or gws_name.get('givenName', '')
-        fallback_last_name = data.get('lastName') or gws_name.get('familyName', '')
-        fallback_full_name = gws_name.get('fullName', f"{fallback_first_name} {fallback_last_name}".strip())
-        fallback_org_unit_path = gws_user.get('orgUnitPath', '/')
-        
-        updates = {}
-        ad_updates = {}
-        
-        # Handle name updates
-        if data.get('firstName'):
-            updates['firstName'] = data.get('firstName')
-            ad_updates['firstName'] = data.get('firstName')
-        if data.get('lastName'):
-            updates['lastName'] = data.get('lastName')
-            ad_updates['lastName'] = data.get('lastName')
-        
-        # Handle password update (goes to both GWS and AD)
-        if data.get('password'):
-            updates['password'] = data.get('password')
-            ad_updates['password'] = data.get('password')
-        
-        # Handle OU change (GWS only - AD gets moved to match
-        # automatically on the next sync run via the OU-mirroring logic
-        # in sync_engine.py, same as group membership changes)
-        new_org_unit_path = data.get('orgUnitPath')
-        if new_org_unit_path and new_org_unit_path != fallback_org_unit_path:
-            updates['orgUnitPath'] = new_org_unit_path
-        
-        # Update user in GWS
-        if updates:
-            gws.update_user(email, updates)
-            directory_cache.user_updated(
-                email,
-                first_name=updates.get('firstName'),
-                last_name=updates.get('lastName'),
-                org_unit_path=updates.get('orgUnitPath'),
-            )
-        
-        # Update user in AD, or create them there first if they don't
-        # exist yet - so GWS and AD never end up with different passwords
-        if ad_updates:
-            success, error = ad.update_user(email, ad_updates)
-            if not success and error and 'not found' in error.lower():
-                print(f"[INFO] {email} not found in AD - creating so password stays in sync")
-                # DISABLED per admin preference (avoids an extra GWS API
-                # call) - was: gws.get_root_org_unit_name()
-                created, temp_password, create_error = ad.create_user(
-                    email, fallback_first_name, fallback_last_name, fallback_full_name,
-                    fallback_org_unit_path, ''
-                )
-                if created:
-                    # create_user() sets its own random temp password -
-                    # overwrite it with the password actually requested
-                    if 'password' in ad_updates:
-                        set_success, set_error = ad.update_user(email, {'password': ad_updates['password']})
-                        if not set_success:
-                            msg = f"Created {email} in AD but failed to set matching password: {set_error}"
-                            print(f"[WARN] {msg}")
-                            warnings.append(msg)
-                else:
-                    msg = f"Failed to create {email} in AD: {create_error}"
-                    print(f"[WARN] {msg}")
-                    warnings.append(msg)
-            elif not success:
-                msg = f"Updated in GWS, but failed to update in AD: {error}"
-                print(f"[WARN] {msg}")
-                warnings.append(msg)
-        
-        # Handle group membership changes (GWS only - synced to AD via sync process)
-        new_groups = data.get('groups', [])
-        if new_groups is not None:  # Only process if groups were provided
-            # Get current groups
-            current_groups = gws.get_group_members_for_user(email) or []
-            final_groups = set(current_groups)  # what the user belongs to after this save
-            
-            # Add to new groups
-            for group_email in new_groups:
-                if group_email not in current_groups:
-                    try:
-                        gws.add_group_member(group_email, email)
-                        final_groups.add(group_email)
-                    except Exception as e:
-                        msg = f"Could not add {email} to group {group_email}: {e}"
-                        print(f"[WARN] {msg}")
-                        warnings.append(msg)
-            
-            # Remove from old groups
-            for group_email in current_groups:
-                if group_email not in new_groups:
-                    try:
-                        gws.remove_group_member(group_email, email)
-                        final_groups.discard(group_email)
-                    except Exception as e:
-                        msg = f"Could not remove {email} from group {group_email}: {e}"
-                        print(f"[WARN] {msg}")
-                        warnings.append(msg)
-            
-            directory_cache.user_groups_changed(email, final_groups)
-        
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='edit_user',
-            target=f'user:{email}',
-            status='success' if not warnings else 'partial',
-            details={
-                'firstName': data.get('firstName'),
-                'lastName': data.get('lastName'),
-                'passwordChanged': bool(data.get('password')),
-                'groupsUpdated': bool(data.get('groups')),
-                'warnings': warnings
-            },
-            source=get_client_ip()
-        )
-        
-        return jsonify({
-            'success': True,
-            'message': f'User {email} updated successfully',
-            'warnings': warnings
-        })
+        gws, ad, rule = _default_pair()
     except Exception as e:
-        error_str = str(e)
-        
-        # Parse errors for better messages
-        user_friendly_error = error_str
-        if 'Invalid Password' in error_str:
-            user_friendly_error = 'Password does not meet requirements. Use at least 8 chars with uppercase, lowercase, number, and special char.'
-        elif 'duplicate' in error_str.lower():
-            user_friendly_error = f'Could not update - resource conflict'
-        
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='edit_user',
-            target=f'user:{email}',
-            status='failed',
-            details={'error': error_str},
-            source=get_client_ip()
-        )
-        return jsonify({'error': user_friendly_error}), 400
+        AuditLog.log_action(admin_username=user.username, action='edit_user', target=f'user:{email}', status='failed',
+                            details={'error': str(e)}, source=get_client_ip())
+        return jsonify({'error': str(e)[:300]}), 400
+    return _finish(user, 'edit_user', f'user:{email}', ds.gws_update_user(gws, ad, directory_cache, email, data), rule)
 
 @app.route('/api/users/<email>', methods=['DELETE'])
 @login_required
 @permission_required('delete_user')
 def api_delete_user(email):
-    """Delete a user from GWS"""
+    """Delete a user from Google Workspace (AD follows at the next sync)"""
     user = get_current_user()
-    
     try:
         gws = get_gws_connector()
-        gws.delete_user(email)
-        
-        directory_cache.user_deleted(email)
-        
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='delete_user',
-            target=f'user:{email}',
-            status='success',
-            source=get_client_ip()
-        )
-        
-        return jsonify({'success': True, 'message': f'User {email} deleted'})
     except Exception as e:
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='delete_user',
-            target=f'user:{email}',
-            status='failed',
-            details={'error': str(e)},
-            source=get_client_ip()
-        )
-        return jsonify({'error': str(e)}), 500
+        return _finish(user, 'delete_user', f'user:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
+    return _finish(user, 'delete_user', f'user:{email}', ds.gws_delete_user(gws, directory_cache, email), integrations.default_rule())
 
 @app.route('/api/org-units', methods=['GET'])
 @login_required
@@ -1862,155 +1668,47 @@ def api_get_group(email):
 def api_create_group():
     """Create a new group in Active Directory AND Google Workspace, or in neither"""
     user = get_current_user()
-    data = request.get_json() or {}
-    
-    email = data.get('email', '').strip()
-    name = data.get('name', '').strip()
-    description = data.get('description', '').strip()
-    
-    if not all([email, name]):
-        return jsonify({'error': 'Missing required fields (group email and name)'}), 400
-    
-    def fail(message, details):
-        AuditLog.log_action(admin_username=user.username, action='create_group', target=f'group:{email}',
-                            status='failed', details=details, source=get_client_ip())
-        return jsonify({'error': message}), 400
-    
+    data = request.get_json(silent=True) or {}
+    email = (data.get('email') or '').strip() if isinstance(data.get('email'), str) else ''
     try:
-        gws = get_gws_connector()
-        ad = get_ad_connector()
+        gws, ad, rule = _default_pair()
     except Exception as e:
-        return fail(f'Not created. Could not connect to a directory: {str(e)[:200]}', {'error': str(e)})
-    
-    sam_name = ad.sanitize_samaccountname(name.replace(' ', ''))
-    
-    ok, message, details = create_in_both(
-        'Group', email,
-        lambda: ad.create_group(name, description),
-        lambda: gws.create_group(email, name, description),
-        lambda: ad.delete_group(sam_name),
-    )
-    if not ok:
-        return fail(message, details)
-    
-    directory_cache.group_created(email, name, description)
-    
-    AuditLog.log_action(
-        admin_username=user.username,
-        action='create_group',
-        target=f'group:{email}',
-        status='success',
-        details={'name': name, 'description': description, 'created_in': 'Active Directory and Google Workspace'},
-        source=get_client_ip()
-    )
-    
-    return jsonify({'success': True, 'message': f'Group {email} created in Active Directory and Google Workspace.'})
+        return _finish(user, 'create_group', f'group:{email}',
+                       (400, {'error': f'Not created. Could not connect to a directory: {str(e)[:200]}'}, 'failed', {'error': str(e)}))
+    return _finish(user, 'create_group', f'group:{email}', ds.gws_create_group(gws, ad, directory_cache, data), rule)
 
 @app.route('/api/groups/<email>', methods=['PUT'])
 @login_required
 @permission_required('edit_group')
 def api_update_group(email):
-    """Update a group in GWS"""
+    """Update a Google group's name, description and members (AD follows at the next sync)"""
     user = get_current_user()
-    data = request.get_json()
-    
+    data = request.get_json(silent=True) or {}
     try:
         gws = get_gws_connector()
-        warnings = []
-        updates = {
-            'name': data.get('name'),
-            'description': data.get('description'),
-        }
-        updates = {k: v for k, v in updates.items() if v}
-        
-        if updates:
-            gws.update_group(email, updates)
-            directory_cache.group_updated(email, updates.get('name'), updates.get('description'))
-        
-        # Handle membership changes (adding/removing users from this
-        # group) - same add/remove diff pattern used on the user side
-        # when editing which groups a user belongs to, just the other
-        # direction: here we're editing who belongs to this group.
-        new_members = data.get('members')
-        if new_members is not None:
-            current_members = get_directory_cache()['group_members_map'].get(email, [])
-            final_members = list(current_members)  # members after this save
-            
-            for member_email in new_members:
-                if member_email not in current_members:
-                    try:
-                        gws.add_group_member(email, member_email)
-                        final_members.append(member_email)
-                    except Exception as e:
-                        msg = f"Could not add {member_email} to this group: {e}"
-                        print(f"[WARN] {msg}")
-                        warnings.append(msg)
-            
-            for member_email in current_members:
-                if member_email not in new_members:
-                    try:
-                        gws.remove_group_member(email, member_email)
-                        final_members.remove(member_email)
-                    except Exception as e:
-                        msg = f"Could not remove {member_email} from this group: {e}"
-                        print(f"[WARN] {msg}")
-                        warnings.append(msg)
-            
-            directory_cache.group_members_changed(email, final_members)
-        
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='edit_group',
-            target=f'group:{email}',
-            status='success' if not warnings else 'partial',
-            details={**updates, 'membersUpdated': new_members is not None, 'warnings': warnings},
-            source=get_client_ip()
-        )
-        
-        return jsonify({'success': True, 'message': f'Group {email} updated', 'warnings': warnings})
     except Exception as e:
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='edit_group',
-            target=f'group:{email}',
-            status='failed',
-            details={'error': str(e)},
-            source=get_client_ip()
-        )
-        return jsonify({'error': str(e)}), 500
+        return _finish(user, 'edit_group', f'group:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
+    return _finish(user, 'edit_group', f'group:{email}', ds.gws_update_group(gws, directory_cache, email, data),
+                   integrations.default_rule())
 
 @app.route('/api/groups/<email>', methods=['DELETE'])
 @login_required
 @permission_required('delete_group')
 def api_delete_group(email):
-    """Delete a group from GWS"""
+    """Delete a group from Google Workspace (AD follows at the next sync)"""
     user = get_current_user()
-    
     try:
         gws = get_gws_connector()
-        gws.delete_group(email)
-        
-        directory_cache.group_deleted(email)
-        
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='delete_group',
-            target=f'group:{email}',
-            status='success',
-            source=get_client_ip()
-        )
-        
-        return jsonify({'success': True, 'message': f'Group {email} deleted'})
     except Exception as e:
-        AuditLog.log_action(
-            admin_username=user.username,
-            action='delete_group',
-            target=f'group:{email}',
-            status='failed',
-            details={'error': str(e)},
-            source=get_client_ip()
-        )
-        return jsonify({'error': str(e)}), 500
+        return _finish(user, 'delete_group', f'group:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
+    return _finish(user, 'delete_group', f'group:{email}', ds.gws_delete_group(gws, directory_cache, email),
+                   integrations.default_rule())
+
+# =====================================================================
+# OVERVIEW, DIRECTORY, INTEGRATIONS AND ACTIVITY (blueprints/)
+# =====================================================================
+from blueprints import register_all          # noqa: E402  (after the app and helpers exist)
+register_all(app)
 
 # =====================================================================
 # MAIN
@@ -2025,19 +1723,20 @@ if __name__ == '__main__':
     # safe to leave on even before you've generated them.
     ssl_context = None
     if os.environ.get('USE_HTTPS', '').lower() == 'true':
-        cert_path = APP_ROOT / 'cert.pem'
-        key_path = APP_ROOT / 'key.pem'
+        cert_path = paths.CERT_FILE
+        key_path = paths.KEY_FILE
         if cert_path.exists() and key_path.exists():
             ssl_context = (str(cert_path), str(key_path))
             print(f"[OK] HTTPS enabled using {cert_path.name}")
         else:
-            print(f"[WARNING] USE_HTTPS is true but {cert_path.name}/{key_path.name} not found in {APP_ROOT} - falling back to HTTP")
+            print(f"[WARNING] USE_HTTPS is true but {cert_path.name}/{key_path.name} not found in {cert_path.parent} - falling back to HTTP")
     
     # Listens on this computer only until you say otherwise. To let other
-    # computers on your network reach it, put GWS2AD_HOST=0.0.0.0 in .env
-    # (and use HTTPS: see docs/deployment.md). GWS2AD_PORT changes the port.
-    host = os.environ.get('GWS2AD_HOST', '127.0.0.1')
-    port = int(os.environ.get('GWS2AD_PORT', 443 if ssl_context else 5000))
+    # computers on your network reach it, put ANYDIRECTORY_HOST=0.0.0.0 in .env
+    # (and use HTTPS: see docs/deployment.md). ANYDIRECTORY_PORT changes the port.
+    # The old GWS2AD_HOST / GWS2AD_PORT names still work.
+    host = paths.env('HOST', '127.0.0.1')
+    port = int(paths.env('PORT', 443 if ssl_context else 5000))
     print(f"[OK] Open {'https' if ssl_context else 'http'}://{'localhost' if host == '127.0.0.1' else host}:{port}")
 
     # The self-service password reset page: a second small service, same address,

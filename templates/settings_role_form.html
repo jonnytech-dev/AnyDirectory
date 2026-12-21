@@ -38,7 +38,7 @@
     <div class="card danger-card">
         <h2 class="card-title">Delete Role</h2>
         <form method="POST" action="{{ url_for('settings_role_delete', role_id=role.id) }}" class="danger-row" autocomplete="off"
-              onsubmit="return confirm('Delete the role {{ role.name }}?');">
+              data-confirm="Delete the role {{ role.name }}?">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div><strong>Delete this role</strong><p class="field-hint">A role that people still use cannot be deleted. Move them to another role first.</p></div>
             <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-danger">Delete role</button></div>

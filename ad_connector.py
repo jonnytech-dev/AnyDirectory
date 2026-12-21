@@ -44,25 +44,54 @@ def friendly_ad_error(raw):
 class ADConnector:
     """Active Directory LDAP connector"""
     
-    def __init__(self):
+    @property
+    def cfg(self):
+        """This connection's settings. None given means the saved default (config.AD_CONFIG, read live)."""
+        own = self.__dict__.get('_cfg')
+        return AD_CONFIG if own is None else own
+
+    @cfg.setter
+    def cfg(self, value):
+        self.__dict__['_cfg'] = value
+
+    def __init__(self, cfg=None):
+        # cfg: one integration's settings. None means the settings saved by
+        # setup_secrets.py (the default "Active Directory" integration).
+        self.cfg = None if cfg is None else dict(cfg)
         self.conn = None
         self._connect()
     
+    def _tls(self):
+        """
+        Certificate checking for LDAPS. New integrations check the domain
+        controller's certificate by default (optionally against a CA file).
+        The default integration keeps GWS2AD's behavior unless tls_validate
+        or tls_ca_file is set, so existing installs keep working; the
+        Integrations page shows a warning while it is off.
+        """
+        import ssl
+        from ldap3 import Tls
+        if self.cfg.get('tls_validate') or self.cfg.get('tls_ca_file'):
+            return Tls(validate=ssl.CERT_REQUIRED, version=ssl.PROTOCOL_TLS_CLIENT,
+                       ca_certs_file=self.cfg.get('tls_ca_file') or None)
+        return None
+
     def _connect(self):
         """Connect to Active Directory over LDAPS"""
         try:
             server = Server(
-                AD_CONFIG['server'],
-                port=636,
+                self.cfg['server'],
+                port=int(self.cfg.get('port') or 636),
                 use_ssl=True,
+                tls=self._tls(),
                 get_info=ALL,
                 connect_timeout=10  # fail fast if the DC is unreachable, rather than hanging forever
             )
             
             self.conn = Connection(
                 server,
-                user=AD_CONFIG['bind_dn'],
-                password=AD_CONFIG['bind_password'],
+                user=self.cfg['bind_dn'],
+                password=self.cfg['bind_password'],
                 auto_bind=True,
                 # Without this, a search/add/modify call has NO timeout
                 # at all - if the connection ever stalls (network blip,
@@ -73,7 +102,7 @@ class ADConnector:
                 receive_timeout=15
             )
             
-            print(f"[OK] Connected to Active Directory: {AD_CONFIG['server']}")
+            print(f"[OK] Connected to Active Directory: {self.cfg['server']}")
         except Exception as e:
             raise Exception(f"Failed to connect to Active Directory: {e}")
     
@@ -115,7 +144,7 @@ class ADConnector:
         safe = escape_filter_chars(email or '')
         for attempt in range(retries):
             self.conn.search(
-                AD_CONFIG['base_dn'],
+                self.cfg['base_dn'],
                 f'(|(mail={safe})(userPrincipalName={safe}))',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
@@ -238,10 +267,10 @@ class ADConnector:
         preview. Must produce the exact same DN as
         _resolve_users_container_dn for the same input.
         """
-        dn = AD_CONFIG['base_dn']
+        dn = self.cfg['base_dn']
         for segment in self._users_ou_segments(org_unit_path, root_ou_name):
             dn = f"OU={self._escape_dn_value(segment)},{dn}"
-        return f"OU={AD_CONFIG['users_ou_name']},{dn}"
+        return f"OU={self.cfg['users_ou_name']},{dn}"
     
     def _compute_ou_chain(self, org_unit_path, root_ou_name=''):
         """
@@ -256,13 +285,13 @@ class ADConnector:
         Used by the sync preview to show which OUs don't exist in AD
         yet, without creating anything.
         """
-        dn = AD_CONFIG['base_dn']
+        dn = self.cfg['base_dn']
         chain = []
         for segment in self._users_ou_segments(org_unit_path, root_ou_name):
             dn = f"OU={self._escape_dn_value(segment)},{dn}"
             chain.append({'name': segment, 'dn': dn})
-        dn = f"OU={AD_CONFIG['users_ou_name']},{dn}"
-        chain.append({'name': AD_CONFIG['users_ou_name'], 'dn': dn})
+        dn = f"OU={self.cfg['users_ou_name']},{dn}"
+        chain.append({'name': self.cfg['users_ou_name'], 'dn': dn})
         return chain
     
     def _resolve_users_container_dn(self, org_unit_path, root_ou_name=''):
@@ -278,10 +307,10 @@ class ADConnector:
         user under it.
         """
         segments = self._users_ou_segments(org_unit_path, root_ou_name)
-        parent_dn, error = self._ensure_nested_ou_path(segments, AD_CONFIG['base_dn'])
+        parent_dn, error = self._ensure_nested_ou_path(segments, self.cfg['base_dn'])
         if error:
             return parent_dn, error
-        return self._ensure_ou_exists(AD_CONFIG['users_ou_name'], parent_dn)
+        return self._ensure_ou_exists(self.cfg['users_ou_name'], parent_dn)
     
     def get_all_users(self):
         """
@@ -291,10 +320,10 @@ class ADConnector:
         try:
             users = []
             self.conn.search(
-                AD_CONFIG['base_dn'],
+                self.cfg['base_dn'],
                 '(&(objectCategory=person)(objectClass=user))',
                 search_scope=SUBTREE,
-                attributes=['mail', 'userPrincipalName', 'givenName', 'sn', 'displayName', 'sAMAccountName']
+                attributes=['mail', 'userPrincipalName', 'givenName', 'sn', 'displayName', 'sAMAccountName', 'userAccountControl']
             )
             
             for entry in self.conn.entries:
@@ -315,6 +344,8 @@ class ADConnector:
                         'displayName': str(entry.displayName.value or ''),
                         'samAccountName': str(entry.sAMAccountName.value or ''),
                         'dn': entry.entry_dn,
+                        # ACCOUNTDISABLE is bit 2 of userAccountControl
+                        'disabled': bool(int((entry.entry_attributes_as_dict.get('userAccountControl') or [0])[0] or 0) & 2),
                     })
             
             return users
@@ -329,7 +360,7 @@ class ADConnector:
         try:
             groups = []
             self.conn.search(
-                AD_CONFIG['base_dn'],
+                self.cfg['base_dn'],
                 '(objectClass=group)',
                 search_scope=SUBTREE,
                 attributes=['sAMAccountName', 'description', 'mail', 'member']
@@ -357,7 +388,7 @@ class ADConnector:
         """
         try:
             self.conn.search(
-                AD_CONFIG['base_dn'],
+                self.cfg['base_dn'],
                 '(objectClass=organizationalUnit)',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
@@ -374,7 +405,7 @@ class ADConnector:
         """
         try:
             self.conn.search(
-                AD_CONFIG['base_dn'],
+                self.cfg['base_dn'],
                 '(objectClass=organizationalUnit)',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
@@ -405,7 +436,7 @@ class ADConnector:
         Returns (success, error_message)
         """
         try:
-            base = AD_CONFIG['base_dn'].strip().lower()
+            base = self.cfg['base_dn'].strip().lower()
             low = ou_dn.strip().lower()
             if low == base or not low.endswith(',' + base):
                 return False, "Refusing to delete an OU that is not inside the base DN"
@@ -584,8 +615,8 @@ class ADConnector:
         try:
             sam_name = self.sanitize_samaccountname(name.replace(' ', ''))
             groups_ou, ou_error = self._ensure_ou_exists(
-                AD_CONFIG['groups_ou_name'],
-                AD_CONFIG['base_dn']
+                self.cfg['groups_ou_name'],
+                self.cfg['base_dn']
             )
             if ou_error:
                 return False, friendly_ad_error(f"Could not prepare Groups OU: {ou_error}")
@@ -612,8 +643,8 @@ class ADConnector:
         try:
             # Find group by sAMAccountName
             self.conn.search(
-                AD_CONFIG['base_dn'],
-                f'(sAMAccountName={sam_name})',
+                self.cfg['base_dn'],
+                f'(sAMAccountName={escape_filter_chars(sam_name)})',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
             )
@@ -642,8 +673,8 @@ class ADConnector:
         """
         try:
             self.conn.search(
-                AD_CONFIG['base_dn'],
-                f'(sAMAccountName={sam_name})',
+                self.cfg['base_dn'],
+                f'(sAMAccountName={escape_filter_chars(sam_name)})',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
             )
@@ -667,8 +698,8 @@ class ADConnector:
         try:
             # Find group
             self.conn.search(
-                AD_CONFIG['base_dn'],
-                f'(sAMAccountName={sam_name})',
+                self.cfg['base_dn'],
+                f'(sAMAccountName={escape_filter_chars(sam_name)})',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
             )
@@ -703,8 +734,8 @@ class ADConnector:
         try:
             # Find group
             self.conn.search(
-                AD_CONFIG['base_dn'],
-                f'(sAMAccountName={sam_name})',
+                self.cfg['base_dn'],
+                f'(sAMAccountName={escape_filter_chars(sam_name)})',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
             )
@@ -716,8 +747,8 @@ class ADConnector:
             
             # Find user
             self.conn.search(
-                AD_CONFIG['base_dn'],
-                f'(|(mail={user_email})(userPrincipalName={user_email}))',
+                self.cfg['base_dn'],
+                f'(|(mail={escape_filter_chars(user_email)})(userPrincipalName={escape_filter_chars(user_email)}))',
                 search_scope=SUBTREE,
                 attributes=['distinguishedName']
             )

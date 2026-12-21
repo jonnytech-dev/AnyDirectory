@@ -18,7 +18,8 @@ from pathlib import Path
 DEMO = 'demo'
 LIVE = 'live'
 
-_FILE = Path(__file__).parent / 'connection_mode.json'
+import paths
+_FILE = paths.MODE_FILE
 _lock = threading.Lock()
 
 

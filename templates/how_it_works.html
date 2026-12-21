@@ -15,27 +15,27 @@
             </span>
             <div class="card-head-text">
                 <h2 class="section-title">The big idea</h2>
-                <p class="section-subtitle">Google Workspace is the master list. Active Directory is a copy of it.</p>
+                <p class="section-subtitle">{{ app_name }} shows all your directories in one place. A sync rule keeps one directory matching another; out of the box, Active Directory follows Google Workspace.</p>
             </div>
         </div>
 
         <div class="guide-flow">
             <div class="flow-box">
                 <span class="flow-label">Google Workspace</span>
-                <span class="flow-note">Where your changes are saved</span>
+                <span class="flow-note">The source: where changes are made</span>
             </div>
             <span class="flow-arrow"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></span>
             <div class="flow-box accent">
                 <span class="flow-label">Sync</span>
-                <span class="flow-note">You press the button</span>
+                <span class="flow-note">You preview, then confirm</span>
             </div>
             <span class="flow-arrow"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M13 6l6 6-6 6"/></svg></span>
             <div class="flow-box">
                 <span class="flow-label">Active Directory</span>
-                <span class="flow-note">Updated to match Google</span>
+                <span class="flow-note">The destination: updated to match</span>
             </div>
         </div>
-        <p class="guide-text">A sync only goes one way, from Google to AD. AD never changes anything in Google.</p>
+        <p class="guide-text">A sync only goes one way, from the source to the destination. The destination never changes anything in the source, and a destination cannot also be a source, so rules cannot loop. Integrations is where connections and sync rules are set up; Microsoft Entra ID and LDAP directories can be added read-only.</p>
     </div>
 
     <!-- Day to day -->
@@ -55,28 +55,28 @@
                 <span class="step-num">1</span>
                 <div class="step-body">
                     <strong>Make your changes</strong>
-                    <p>Add, edit, or delete users and groups on the Dashboard. They are saved to Google Workspace right away.</p>
+                    <p>Add, edit, or delete users, groups and OUs on the Directory page. Each change is saved to the directory you choose right away. A directory that is a sync destination is read-only there: change its source instead.</p>
                 </div>
             </li>
             <li class="step">
                 <span class="step-num">2</span>
                 <div class="step-body">
-                    <strong>Check the sync box</strong>
-                    <p>It says Synced when AD matches Google. It says Out of Sync when AD is behind.</p>
+                    <strong>Check the sync status</strong>
+                    <p>The Overview says In sync when the destination matches its source, and Out of sync, with the number of pending changes, when it is behind.</p>
                 </div>
             </li>
             <li class="step">
                 <span class="step-num">3</span>
                 <div class="step-body">
                     <strong>Preview the sync</strong>
-                    <p>Click Sync Workspace to AD. You see everything that will be created, updated, moved, or deleted. Nothing changes yet.</p>
+                    <p>Click Preview sync. You see everything that will be created, updated, moved, or deleted. Nothing changes yet.</p>
                 </div>
             </li>
             <li class="step">
                 <span class="step-num">4</span>
                 <div class="step-body">
                     <strong>Confirm</strong>
-                    <p>Apply the sync. If new accounts were created, copy the temporary passwords shown. They appear only once.</p>
+                    <p>Apply the sync. If it would delete anything, you type the number of deletions to confirm. If new accounts were created, copy the temporary passwords shown. They appear only once. Every step is recorded on the Activity page.</p>
                 </div>
             </li>
         </ol>
@@ -116,10 +116,10 @@
             </div>
             <ul class="checklist">
                 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Backup first.</strong> A copy of your Google data is saved before each sync. If the backup fails, the sync still runs.</span></li>
-                <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Ignore list.</strong> In the preview, click Keep in AD on anything that should stay in AD only, and say why if you like. Sync will not delete it. This works for users, groups and OUs. Ignored items move to the bottom of the preview, where Stop ignoring undoes it. Settings has an Ignore list tab with all of them.</span></li>
-                <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Email notifications.</strong> The small switch under the sync box decides if new people are emailed their username and temporary password. Hover over it for details.</span></li>
+                <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Ignore list.</strong> In the preview, click Keep on anything that should stay in the destination only, and say why if you like. Sync will not delete it. This works for users, groups and OUs, separately for each sync rule. Settings has an Ignore list tab with all of them.</span></li>
+                <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Email notifications.</strong> The switch at the bottom of the sync preview decides if new people are emailed their username and temporary password.</span></li>
                 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Your role.</strong> What you can do depends on your role. It is listed in Settings, under Profile.</span></li>
-                <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Changes made elsewhere.</strong> Changes made directly in the Google Admin console can take up to 10 minutes to show here. Running a sync refreshes the lists right away.</span></li>
+                <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Changes made elsewhere.</strong> Changes made directly in the Google Admin console can take up to 10 minutes to show here. Refresh on the Overview, or running a sync, reloads the lists right away.</span></li>
                 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Two-step sign-in.</strong> After your password, enter the 6-digit code from your authenticator app. Lost your phone? Sign in with a recovery code, then pair your new phone in Settings, under Profile.</span></li>
                 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Lockout.</strong> Five wrong passwords, or five wrong codes, lock the account for 15 minutes.</span></li>
                 <li><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg><span><strong>Auto sign-out.</strong> You are signed out after 15 minutes of no activity.</span></li>

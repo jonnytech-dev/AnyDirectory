@@ -13,8 +13,11 @@ Later, when you are ready to connect your real systems:
   Asks for the Google Workspace, Active Directory and email details and adds
   them to the existing file. Then use Settings > Connection to switch to Live.
 
-For scripts and containers, set GWS2AD_OWNER_USERNAME and GWS2AD_OWNER_PASSWORD
-and add --non-interactive to the first run.
+For scripts and containers, set ANYDIRECTORY_OWNER_USERNAME and ANYDIRECTORY_OWNER_PASSWORD
+(the old GWS2AD_OWNER_* names still work) and add --non-interactive to the first run.
+If SECRETS_KEY is already set in the environment it is used and no .env is written.
+
+The files go in the data directory (next to app.py unless ANYDIRECTORY_DATA_DIR is set).
 
 Nothing is stored in plain text. The file is encrypted with a key kept in
 .env (or the SECRETS_KEY environment variable). Never commit either one.
@@ -27,9 +30,11 @@ from pathlib import Path
 
 from cryptography.fernet import Fernet, InvalidToken
 
+import paths
+
 ROOT = Path(__file__).parent
-ENC_FILE = ROOT / "secrets.json.enc"
-ENV_FILE = ROOT / ".env"
+ENC_FILE = paths.SECRETS_FILE
+ENV_FILE = paths.DATA_DIR / ".env"
 
 
 def _read_key():
@@ -104,12 +109,12 @@ def first_run(non_interactive=False):
         print("To start over, delete secrets.json.enc and .env first.")
         return False
 
-    print("\nGWS2AD first-time setup\n" + "=" * 40)
+    print("\nAnyDirectory first-time setup\n" + "=" * 40)
     if non_interactive:
-        username = os.getenv("GWS2AD_OWNER_USERNAME", "")
-        password = os.getenv("GWS2AD_OWNER_PASSWORD", "")
+        username = paths.env("OWNER_USERNAME", "")
+        password = paths.env("OWNER_PASSWORD", "")
         if not username or len(password) < 8:
-            print("[ERROR] Set GWS2AD_OWNER_USERNAME and GWS2AD_OWNER_PASSWORD (8+ characters).")
+            print("[ERROR] Set ANYDIRECTORY_OWNER_USERNAME and ANYDIRECTORY_OWNER_PASSWORD (8+ characters).")
             return False
     else:
         print("This creates the Owner login for the web app. The app starts in Demo mode,")
@@ -117,13 +122,18 @@ def first_run(non_interactive=False):
         username = _ask("Owner username", "owner")
         password = _ask_new_password("Owner password (8+ characters)", 8)
 
-    key = Fernet.generate_key().decode()
+    paths.ensure_dirs()
+    env_key = os.getenv("SECRETS_KEY")
+    key = env_key or Fernet.generate_key().decode()
     _save({
         "flask_secret_key": Fernet.generate_key().decode(),
         "admin_username": username,
         "admin_password": password,
     }, key)
-    _write_env_key(key)
+    if env_key:
+        print("\n[OK] Using SECRETS_KEY from the environment. Keep it: without it the settings cannot be read.")
+    else:
+        _write_env_key(key)
     print("\n[OK] Saved. Start the app with:  python app.py")
     print("     Sign in as", username, "- you will be asked to set up two-step verification.")
     print("     When you are ready for real data:  python setup_secrets.py --live\n")
@@ -136,7 +146,7 @@ def add_live_settings():
         print("[ERROR] No readable settings file. Run  python setup_secrets.py  first.")
         return False
 
-    print("\nGWS2AD - connect your real systems\n" + "=" * 40)
+    print("\nAnyDirectory - connect your real systems\n" + "=" * 40)
     print("See docs/going-live.md for how to get each value.\n")
 
     print("--- Google Workspace ---")

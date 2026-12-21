@@ -2,7 +2,8 @@
 {% block content %}
 <div class="finished">
     <span class="check" aria-hidden="true">&#10003;</span>
-    <h1>Your password has been changed</h1>
+    <h1>Password changed</h1>
+    <p class="success">Your password has been changed.</p>
 </div>
 {% set who_label = 'Password changed for' %}{% set hide_not_you = true %}
 {% include 'reset/_who.html' %}

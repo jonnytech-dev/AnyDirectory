@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% from "_ad_mark.html" import icon %}
+{% block title %}Overview - {{ app_name }}{% endblock %}
+
+{% block content %}
+{% include "_page_data.html" %}
+<div class="page">
+    <div class="page-head">
+        {% if brand.org_name or brand.has_logo %}
+        {# Whose directories these are: the organization from Settings > Branding #}
+        <div class="org-head">
+            <span class="org-badge{% if brand.has_logo %} has-logo{% endif %}" aria-hidden="true">
+                {% if brand.has_logo %}<img src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="">{% else %}{{ brand.initials }}{% endif %}
+            </span>
+            <div class="org-text">
+                {% if brand.org_name %}<p class="org-name">{{ brand.org_name }}</p>{% endif %}
+                <h1>Overview</h1>
+            </div>
+        </div>
+        {% else %}
+        <div class="org-head">
+            <div class="org-text">
+                <h1>Overview</h1>
+                {% if can.manage_branding %}<a class="org-add" href="{{ url_for('settings_branding') }}">{{ icon('plus', 'i i-sm') }} Add your organization's name and logo</a>{% endif %}
+            </div>
+        </div>
+        {% endif %}
+        <div class="actions">
+            <button type="button" class="btn" id="refreshBtn">{{ icon('refresh') }} Refresh</button>
+            {% if can.preview_sync %}
+            <button type="button" class="btn btn-primary" id="syncButton">{{ icon('sync') }} Preview sync</button>
+            {% endif %}
+        </div>
+    </div>
+
+    <section class="panel" aria-labelledby="connTitle" style="margin-bottom:1.1rem">
+        <div class="panel-head">
+            <h2 id="connTitle">Connected directories</h2>
+            <span class="vsep" aria-hidden="true"></span>
+            <div class="health-line" id="healthLine" aria-live="polite">
+                <span class="pill s-off">Checking sync…</span>
+            </div>
+            <span class="spacer"></span>
+            <a href="{{ url_for('pages.integrations') }}" class="btn">{{ icon('external') }} View all integrations</a>
+            {% if page_caps.manage_integrations %}
+            <a href="{{ url_for('pages.integrations') }}?add=1" class="btn btn-ghost">{{ icon('plus') }} Add integration</a>
+            {% endif %}
+        </div>
+        <div class="provider-row" id="providerRow">
+            <div class="provider-card"><div class="skeleton" style="width:70%"></div></div>
+            <div class="provider-card"><div class="skeleton" style="width:60%"></div></div>
+        </div>
+    </section>
+
+    <section class="metrics" aria-label="Totals" style="margin-bottom:1.1rem">
+        <div class="metric">{{ icon('users') }}<div><div class="metric-label">Users</div><div class="metric-value" id="mUsers">–</div><div class="metric-note" id="mUsersNote"></div></div></div>
+        <div class="metric">{{ icon('users') }}<div><div class="metric-label">Groups</div><div class="metric-value" id="mGroups">–</div><div class="metric-note" id="mGroupsNote"></div></div></div>
+        <div class="metric">{{ icon('ou') }}<div><div class="metric-label">Organizational units</div><div class="metric-value" id="mOus">–</div><div class="metric-note" id="mOusNote"></div></div></div>
+    </section>
+
+    <div class="ov-grid">
+        <section class="panel dir-preview" aria-labelledby="dirTitle">
+            <div class="panel-head" style="margin-bottom:.6rem">
+                <h2 id="dirTitle">Directory</h2>
+                <div class="tabs bare" role="tablist" aria-label="Object type" id="dirTabs">
+                    <button type="button" role="tab" aria-selected="true" data-kind="users">Users</button>
+                    <button type="button" role="tab" aria-selected="false" data-kind="groups">Groups</button>
+                    <button type="button" role="tab" aria-selected="false" data-kind="ous">OUs</button>
+                </div>
+                <span class="spacer"></span>
+                <a href="{{ url_for('pages.directory') }}" class="btn" id="viewAllDirs">{{ icon('external') }} View all directories</a>
+            </div>
+            <div class="toolbar">
+                <label class="search"><span class="sr-only">Search</span>{{ icon('search') }}<input class="form-input" type="search" id="dirSearch" placeholder="Search users…" autocomplete="off"></label>
+                <select class="form-select" id="dirProvider" aria-label="Directory"><option value="all">All providers</option></select>
+                {% if can.create_user %}
+                <a href="{{ url_for('pages.directory') }}?add=user" class="btn btn-outline-accent" id="dirAdd" data-action="add-user">{{ icon('plus') }} Add user</a>
+                {% endif %}
+            </div>
+            <div class="table-wrap">
+                <table class="table stack" aria-describedby="dirTitle">
+                    <thead id="dirHead"></thead>
+                    <tbody id="dirBody"><tr><td><div class="skeleton"></div></td></tr></tbody>
+                </table>
+            </div>
+            <div class="panel-foot"><span class="muted" id="dirFoot"></span></div>
+        </section>
+
+        <div class="ov-side">
+            {% if page_caps.view_activity %}
+            <section class="panel" aria-labelledby="actTitle">
+                <div class="panel-head" style="margin-bottom:.4rem">
+                    <h2 id="actTitle">Sync activity</h2>
+                    <span class="spacer"></span>
+                    <a href="{{ url_for('pages.activity') }}" class="btn btn-sm">{{ icon('external', 'i i-sm') }} View all activity</a>
+                </div>
+                <ul class="feed" id="activityFeed"><li><div class="skeleton" style="width:80%"></div></li></ul>
+            </section>
+            {% endif %}
+
+            <section class="panel" aria-labelledby="pendTitle">
+                <div class="panel-head" style="margin-bottom:.3rem"><h2 id="pendTitle">Pending changes</h2></div>
+                <ul class="counts" id="pendingCounts">
+                    <li>{{ icon('plus-circle') }}<span>Create</span><span id="pCreate">–</span></li>
+                    <li>{{ icon('edit') }}<span>Update</span><span id="pUpdate">–</span></li>
+                    <li>{{ icon('swap') }}<span>Move</span><span id="pMove">–</span></li>
+                    <li>{{ icon('trash') }}<span>Delete</span><span id="pDelete">–</span></li>
+                </ul>
+                <p class="muted" id="pendingNote" style="font-size:.88rem;margin:.6rem 0 0"></p>
+                {% if can.preview_sync %}
+                <button type="button" class="link-btn" id="reviewChanges" style="margin-top:.8rem">Review changes {{ icon('arrow-right', 'i i-sm') }}</button>
+                {% endif %}
+            </section>
+        </div>
+    </div>
+</div>
+{% if can.preview_sync %}{% include "_sync_dialog.html" %}{% endif %}
+{% endblock %}
+
+{% block scripts %}
+{% if can.preview_sync %}<script src="{{ url_for('static', filename='js/sync.js') }}?v={{ asset_version('js/sync.js') }}"></script>{% endif %}
+<script src="{{ url_for('static', filename='js/overview.js') }}?v={{ asset_version('js/overview.js') }}"></script>
+{% endblock %}

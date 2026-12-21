@@ -1,59 +1,63 @@
-<!DOCTYPE html>
+{% from "_ad_mark.html" import ad_mark, icon %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Login - {{ app_name }}</title>
+    <meta name="robots" content="noindex">
+    <meta name="color-scheme" content="dark">
+    <title>Sign in - {{ app_name }}</title>
     <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_version('style.css') }}">
 </head>
-<body style="background: linear-gradient(135deg, #1B5E20 0%, #2E7D32 100%); margin: 0;">
-    <div class="login-container">
-        <div class="login-box">
-            <div class="login-header">
-                <div class="login-logo">{% include "_brand_logo.html" %}</div>
-                {% if brand.org_name %}<p class="login-org">{{ brand.org_name }}</p>{% endif %}
-                <h1 class="login-title">{{ app_name }}</h1>
+<body class="auth">
+    {% include "_auth_top.html" %}
+    <main class="login-container">
+        <div class="auth-split">
+            <div class="auth-hero" aria-hidden="true">{{ ad_mark('hero', 'auth-hero-mark') }}</div>
+            <div class="login-box">
+                <div class="login-header left">
+                    {% if brand.has_logo %}<div class="login-logo">{% include "_brand_logo.html" %}</div>{% endif %}
+                    {% if brand.org_name %}<p class="login-org">{{ brand.org_name }}</p>{% endif %}
+                    <h1 class="login-title">Sign in</h1>
+                </div>
+
+                {% if error %}
+                    <div class="alert alert-error" role="alert">
+                        <div class="alert-icon">{{ icon('alert') }}</div>
+                        <div>{{ error }}</div>
+                    </div>
+                {% endif %}
+
+                <form method="POST" class="login-form">
+                    <div class="form-group">
+                        <label for="username" class="form-label">Username</label>
+                        <input type="text" id="username" name="username" class="form-input" autocomplete="username"
+                               autocapitalize="none" spellcheck="false" required autofocus>
+                    </div>
+                    <div class="form-group">
+                        <label for="password" class="form-label">Password</label>
+                        <div class="password-wrap">
+                            <input type="password" id="password" name="password" class="form-input" autocomplete="current-password" required>
+                            <button type="button" class="reveal" data-reveal="password" aria-label="Show password" aria-pressed="false">{{ icon('eye') }}</button>
+                        </div>
+                    </div>
+                    <button type="submit" class="btn btn-primary">Sign in</button>
+                </form>
             </div>
-
-            {% if error %}
-                <div class="alert alert-error">
-                    <div class="alert-icon">⚠</div>
-                    <div>{{ error }}</div>
-                </div>
-            {% endif %}
-
-            <form method="POST" class="login-form">
-                <div class="form-group">
-                    <label for="username" class="form-label">Username</label>
-                    <input 
-                        type="text" 
-                        id="username" 
-                        name="username" 
-                        class="form-input" 
-                        placeholder="admin"
-                        required
-                        autofocus
-                    >
-                </div>
-
-                <div class="form-group">
-                    <label for="password" class="form-label">Password</label>
-                    <input 
-                        type="password" 
-                        id="password" 
-                        name="password" 
-                        class="form-input" 
-                        placeholder="••••••••"
-                        required
-                    >
-                </div>
-
-                <button type="submit" class="btn btn-primary" style="width: 100%; justify-content: center;">
-                    Sign In
-                </button>
-            </form>
         </div>
-    </div>
+    </main>
+    <script nonce="{{ csp_nonce() }}">
+        // Show / hide the password (the page works the same without it)
+        document.addEventListener('click', function (ev) {
+            var b = ev.target.closest('[data-reveal]');
+            if (!b) return;
+            var input = document.getElementById(b.getAttribute('data-reveal'));
+            var show = input.type === 'password';
+            input.type = show ? 'text' : 'password';
+            b.setAttribute('aria-pressed', show ? 'true' : 'false');
+            b.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+            b.querySelector('use').setAttribute('href', '{{ url_for("static", filename="icons.svg") }}#' + (show ? 'eye-off' : 'eye'));
+        });
+    </script>
 </body>
 </html>
