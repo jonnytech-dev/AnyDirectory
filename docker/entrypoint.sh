@@ -3,6 +3,8 @@
 set -eu
 
 # Secrets may come from Docker/Compose secrets files instead of plain variables.
+# (The app and the command-line tools also read SECRETS_KEY_FILE themselves, see
+# paths.py, so `docker compose exec anydirectory python reset_2fa.py ...` works.)
 if [ -z "${SECRETS_KEY:-}" ] && [ -n "${SECRETS_KEY_FILE:-}" ] && [ -r "${SECRETS_KEY_FILE}" ]; then
     SECRETS_KEY="$(cat "${SECRETS_KEY_FILE}")"
     export SECRETS_KEY

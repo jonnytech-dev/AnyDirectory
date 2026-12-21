@@ -34,7 +34,7 @@
         </div>
     </div>
 
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         (function () {
             var codes = Array.prototype.map.call(
                 document.querySelectorAll('#recoveryCodes .recovery-code'),

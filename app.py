@@ -28,6 +28,7 @@ import directory_service as ds
 import paths
 from datetime import datetime
 import json
+import secrets
 import os
 import re
 
@@ -62,6 +63,40 @@ def public_brand_logo():
     response = send_file(branding.LOGO_FILE, mimetype='image/png', max_age=3600)
     response.headers['X-Content-Type-Options'] = 'nosniff'
     return response
+
+# ---------------------------------------------------------------- security headers
+# Every admin page and API answer carries them. Scripts run only from /static or
+# from an inline <script> holding this request's nonce; nothing is framed.
+def csp_nonce():
+    from flask import g
+    if not getattr(g, 'csp_nonce', None):
+        g.csp_nonce = secrets.token_urlsafe(16)
+    return g.csp_nonce
+
+
+@app.context_processor
+def inject_csp_nonce():
+    return {'csp_nonce': csp_nonce}
+
+
+@app.after_request
+def security_headers(response):
+    h = response.headers
+    h.setdefault('Content-Security-Policy',
+                 "default-src 'self'; "
+                 f"script-src 'self' 'nonce-{csp_nonce()}'; "
+                 "style-src 'self' 'unsafe-inline'; "          # style="" attributes only; no inline scripts
+                 "img-src 'self' data:; font-src 'self'; connect-src 'self'; "
+                 "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'")
+    h.setdefault('X-Frame-Options', 'DENY')
+    h.setdefault('X-Content-Type-Options', 'nosniff')
+    h.setdefault('Referrer-Policy', 'same-origin')
+    h.setdefault('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()')
+    h.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
+    if request.is_secure:
+        h.setdefault('Strict-Transport-Security', 'max-age=31536000')
+    return response
+
 
 @app.context_processor
 def inject_mode():

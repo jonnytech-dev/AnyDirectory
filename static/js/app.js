@@ -43,6 +43,13 @@
             `<span class="dir-logo" title="${esc(names[k])}">${providerIcon(e.provider)}</span>`).join('')}</span>`;
     }
 
+    /* Forms that ask before they submit: <form data-confirm="Delete this?">.
+       (No inline onsubmit handlers: the Content-Security-Policy does not allow them.) */
+    document.addEventListener('submit', (ev) => {
+        const f = ev.target;
+        if (f instanceof HTMLFormElement && f.dataset.confirm && !window.confirm(f.dataset.confirm)) ev.preventDefault();
+    }, true);
+
     // JSON request with the CSRF header. Throws Error(message) with .status and .data on failure.
     async function api(method, url, body) {
         const opts = { method, headers: { 'Accept': 'application/json' }, cache: 'no-store', credentials: 'same-origin' };

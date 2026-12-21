@@ -35,6 +35,29 @@ def env(name, default=None):
     return default if value is None or value == '' else value
 
 
+def _load_key_file():
+    """
+    SECRETS_KEY may be given as a file instead (SECRETS_KEY_FILE, e.g. a Docker
+    secret at /run/secrets/secrets_key). Read it here, once, so the app and every
+    command-line tool (setup_secrets, reset_2fa, unlock_account, backup) find the
+    key the same way, including under `docker exec`. A set SECRETS_KEY wins.
+    """
+    if os.environ.get('SECRETS_KEY'):
+        return
+    name = os.environ.get('SECRETS_KEY_FILE')
+    if not name:
+        return
+    try:
+        value = Path(name).read_text(encoding='utf-8').strip()
+    except OSError:
+        return                       # the tools then say SECRETS_KEY is missing, as before
+    if value:
+        os.environ['SECRETS_KEY'] = value
+
+
+_load_key_file()
+
+
 def _dir(value, fallback):
     return Path(value).expanduser().resolve() if value else fallback
 

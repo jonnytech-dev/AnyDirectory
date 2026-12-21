@@ -37,4 +37,5 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
   CMD ["python", "/app/docker/healthcheck.py"]
 
 ENTRYPOINT ["/app/docker/entrypoint.sh"]
-CMD ["python", "app.py"]
+# gunicorn (production server): the admin app and the reset page, one process, see wsgi.py
+CMD ["gunicorn", "-c", "/app/docker/gunicorn.conf.py", "wsgi:application"]

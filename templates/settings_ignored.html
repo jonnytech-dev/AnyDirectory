@@ -64,7 +64,7 @@
                         {% if caps.edit_ignored %}
                         <td class="col-actions">
                             <form method="POST" action="{{ url_for('settings_ignored_remove') }}"
-                                  onsubmit="return confirm('Stop ignoring this? The next sync will treat it like anything else, and may delete it from the destination.');">
+                                  data-confirm="Stop ignoring this? The next sync will treat it like anything else, and may delete it from the destination.">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <input type="hidden" name="type" value="{{ item.type }}">
                                 <input type="hidden" name="identifier" value="{{ item.identifier }}">
@@ -85,7 +85,7 @@
     </div>
 </div>
 
-<script>
+<script nonce="{{ csp_nonce() }}">
 (function () {
     const search = document.getElementById('ignoreSearch');
     if (!search) return;

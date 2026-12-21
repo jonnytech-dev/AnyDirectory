@@ -48,8 +48,24 @@ data.
 3. If `/certs` has no `cert.pem` / `key.pem`, makes a self-signed certificate for
    `ANYDIRECTORY_HOSTNAME` (comma-separated names allowed). Set
    `ANYDIRECTORY_SELF_SIGNED=false` to refuse to start without your own certificate.
-4. Upgrades the database if needed (a backup is made first), then starts the admin app on
-   port 4443 and the reset page on port 8443, both HTTPS.
+4. Upgrades the database if needed (a backup is made first), then starts **gunicorn**, a
+   production web server, serving the admin app on port 4443 and the reset page on port
+   8443, both HTTPS (TLS 1.2 or newer). It is one process with several threads
+   (`ANYDIRECTORY_THREADS`, default 8), because the app keeps its cache and sync guard in
+   memory. Which site answers is decided by the port the connection arrived on, never by
+   the `Host` header, so the reset port cannot reach admin pages. See `wsgi.py` and
+   `docker/gunicorn.conf.py`.
+
+## Running the admin tools
+
+The tools read the key from `SECRETS_KEY_FILE` themselves, so they work with `exec`:
+
+```bash
+docker compose exec anydirectory python setup_secrets.py --live      # Live settings (interactive)
+docker compose exec anydirectory python reset_2fa.py --list
+docker compose exec anydirectory python reset_2fa.py <username>      # someone lost their phone
+docker compose exec anydirectory python unlock_account.py <username>
+```
 
 ## Ports
 
@@ -108,10 +124,10 @@ docker run --rm -v <project>_anydirectory-data:/data -v "$PWD":/backup alpine \
 
 ## Notes and limits
 
-- The app serves HTTPS itself with the Werkzeug server, as the non-Docker install does. It
-  is meant for an internal tool with a handful of administrators. If you put a reverse
-  proxy in front, keep HTTPS between the proxy and the container, and remember that the
-  login lockout counts addresses as the app sees them.
+- The container serves HTTPS itself with gunicorn. It is meant for an internal tool with a
+  handful of administrators. Run one container per database. If you put a reverse proxy
+  in front, keep HTTPS between the proxy and the container, and remember that the login
+  lockout counts addresses as the app sees them.
 - The health check calls `https://127.0.0.1:4443/healthz` inside the container. That
   endpoint answers only `{"status": "ok"}` and needs no sign-in.
 - The image was built and tested here on Docker 29: first start in Demo mode, the

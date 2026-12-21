@@ -46,7 +46,7 @@
             </div>
         </div>
     </main>
-    <script>
+    <script nonce="{{ csp_nonce() }}">
         // Show / hide the password (the page works the same without it)
         document.addEventListener('click', function (ev) {
             var b = ev.target.closest('[data-reveal]');
