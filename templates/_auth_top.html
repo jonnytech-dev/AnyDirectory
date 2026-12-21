@@ -1,0 +1,13 @@
+{% from "_ad_mark.html" import icon %}
+<header class="auth-top">
+    <img class="ad-logo" src="{{ url_for('static', filename='brand/anydirectory-logo-on-dark.svg') }}" alt="anydirectory" width="190" height="38">
+    <details class="auth-help">
+        <summary aria-label="Sign-in help" title="Help">{{ icon('help', 'i i-lg') }}</summary>
+        <div class="menu-panel">
+            <strong>Signing in</strong>
+            <p>Use the username and password your {{ app_name }} Owner gave you, then the 6-digit code from your authenticator app.</p>
+            <p>Lost your phone? Use one of your recovery codes, or ask the Owner to reset your two-step verification.</p>
+            <p>Forgot your password? Ask the Owner or an admin who manages accounts to set a new one.</p>
+        </div>
+    </details>
+</header>

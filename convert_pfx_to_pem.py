@@ -19,7 +19,9 @@ from cryptography.hazmat.primitives.serialization import pkcs12, Encoding, Priva
 from pathlib import Path
 import getpass
 
-APP_ROOT = Path(__file__).parent
+import paths
+APP_ROOT = paths.CERT_DIR   # cert.pem / key.pem live here (next to app.py unless ANYDIRECTORY_DATA_DIR or ANYDIRECTORY_CERT_DIR is set)
+APP_ROOT.mkdir(parents=True, exist_ok=True)
 
 
 def main():

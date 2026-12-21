@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="2 6 288 270" role="img" aria-label="anydirectory">
+  <defs>
+    <linearGradient id="adg" gradientUnits="userSpaceOnUse" x1="30" y1="20" x2="280" y2="270">
+      <stop offset="0" stop-color="#FF716D"/>
+      <stop offset="1" stop-color="#DC3974"/>
+    </linearGradient>
+    <mask id="adm" maskUnits="userSpaceOnUse" x="0" y="0" width="300" height="300">
+      <rect x="0" y="0" width="300" height="273" fill="#fff"/>
+      <path d="M145.5 46.5 A103.5 103.5 0 0 0 63 213 Q72 225 88 225 H203 Q219 225 228 213 A103.5 103.5 0 0 0 145.5 46.5 Z" fill="#000"/>
+      <rect x="113" y="200" width="66" height="80" fill="#000"/>
+    </mask>
+  </defs>
+  <g fill="url(#adg)">
+    <g mask="url(#adm)">
+      <circle cx="145.5" cy="150" r="141.5"/>
+      <path d="M145.5 150 H287 V266 Q287 273 280 273 H145.5 Z"/>
+    </g>
+    <rect x="124" y="85" width="46" height="46" rx="10"/>
+    <rect x="66" y="135" width="49" height="47" rx="10"/>
+    <rect x="178" y="135" width="49" height="47" rx="10"/>
+    <rect x="140" y="120" width="13" height="125"/>
+    <path d="M115 167 L146.5 199.5 V245 H134 C134 231 131 222 125 213 L98 182 H115 Z"/>
+    <path d="M178 167 L146.5 199.5 V245 H159 C159 231 162 222 168 213 L195 182 H178 Z"/>
+    <rect x="100" y="160" width="15" height="22"/>
+    <rect x="178" y="160" width="15" height="22"/>
+    <rect x="134" y="226" width="25" height="47"/>
+  </g>
+</svg>

@@ -27,8 +27,12 @@ from pathlib import Path
 import datetime
 import re
 import ipaddress
+import os
+import sys
 
-APP_ROOT = Path(__file__).parent
+import paths
+APP_ROOT = paths.CERT_DIR   # cert.pem / key.pem live here (next to app.py unless ANYDIRECTORY_DATA_DIR or ANYDIRECTORY_CERT_DIR is set)
+APP_ROOT.mkdir(parents=True, exist_ok=True)
 
 _NAME = re.compile(r'^(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$')
 
@@ -43,7 +47,7 @@ def parse_hostnames(text, default):
     names = names or [default]
     for n in names:
         if not _NAME.match(n):
-            raise ValueError(f"'{n}' is not a valid host name (example: gws2ad.example.com)")
+            raise ValueError(f"'{n}' is not a valid host name (example: anydirectory.example.com)")
     return list(dict.fromkeys(names))
 
 
@@ -83,16 +87,53 @@ def generate_self_signed_cert(hostname, ip_addresses=None, days_valid=825):
     return cert, key
 
 
+def write_files(hostnames, ip_addresses):
+    cert, key = generate_self_signed_cert(hostnames, ip_addresses)
+    cert_path = APP_ROOT / "cert.pem"
+    key_path = APP_ROOT / "key.pem"
+    with open(cert_path, "wb") as f:
+        f.write(cert.public_bytes(serialization.Encoding.PEM))
+    # The private key is readable by its owner only
+    fd = os.open(key_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(key.private_bytes(
+            encoding=serialization.Encoding.PEM,
+            format=serialization.PrivateFormat.TraditionalOpenSSL,
+            encryption_algorithm=serialization.NoEncryption(),
+        ))
+    return cert_path, key_path
+
+
 def main():
+    # Non-interactive, for containers and scripts:
+    #   python generate_cert.py --hostname anydirectory.example.com[,reset.example.com] [--ip 10.0.0.5] [--if-missing]
+    args = sys.argv[1:]
+    if "--hostname" in args:
+        def value(flag):
+            return args[args.index(flag) + 1] if flag in args and args.index(flag) + 1 < len(args) else ""
+        if "--if-missing" in args and (APP_ROOT / "cert.pem").exists() and (APP_ROOT / "key.pem").exists():
+            print(f"[OK] A certificate already exists in {APP_ROOT}; left as is.")
+            return
+        try:
+            hostnames = parse_hostnames(value("--hostname"), "anydirectory.local")
+        except ValueError as e:
+            print(f"[ERROR] {e}")
+            sys.exit(2)
+        ip = value("--ip").strip()
+        cert_path, key_path = write_files(hostnames, [ip] if ip else [])
+        print(f"[OK] Self-signed certificate for {', '.join(hostnames)} written to {cert_path.parent}")
+        print("     Browsers will warn until you replace it with one from your own certificate authority.")
+        return
+
     print("=" * 70)
-    print("GWS2AD - Self-Signed Certificate Generator")
+    print("AnyDirectory - Self-Signed Certificate Generator")
     print("=" * 70)
     print()
     print("Type every name people will use, separated by commas. One certificate will cover all of them.")
-    print("Example: gws2ad.example.com, reset.example.com")
+    print("Example: anydirectory.example.com, reset.example.com")
     while True:
         try:
-            hostnames = parse_hostnames(input("Host name(s) [gws2ad.example.com]: "), "gws2ad.example.com")
+            hostnames = parse_hostnames(input("Host name(s) [anydirectory.example.com]: "), "anydirectory.example.com")
             break
         except ValueError as e:
             print(f"  {e}")
@@ -102,20 +143,7 @@ def main():
     ip_input = input("Also cover a specific IP address? (optional, press Enter to skip): ").strip()
     ip_addresses = [ip_input] if ip_input else []
 
-    cert, key = generate_self_signed_cert(hostnames, ip_addresses)
-
-    cert_path = APP_ROOT / "cert.pem"
-    key_path = APP_ROOT / "key.pem"
-
-    with open(cert_path, "wb") as f:
-        f.write(cert.public_bytes(serialization.Encoding.PEM))
-
-    with open(key_path, "wb") as f:
-        f.write(key.private_bytes(
-            encoding=serialization.Encoding.PEM,
-            format=serialization.PrivateFormat.TraditionalOpenSSL,
-            encryption_algorithm=serialization.NoEncryption(),
-        ))
+    cert_path, key_path = write_files(hostnames, ip_addresses)
 
     print()
     print(f"[OK] Created {cert_path}")

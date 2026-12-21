@@ -31,7 +31,9 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from pathlib import Path
 import re
 
-APP_ROOT = Path(__file__).parent
+import paths
+APP_ROOT = paths.CERT_DIR   # cert.pem / key.pem live here (next to app.py unless ANYDIRECTORY_DATA_DIR or ANYDIRECTORY_CERT_DIR is set)
+APP_ROOT.mkdir(parents=True, exist_ok=True)
 
 _NAME = re.compile(r'^(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$')
 

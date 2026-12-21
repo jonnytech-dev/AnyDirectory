@@ -1,7 +1,9 @@
 """
 database.py
 ===========
-SQLite models for accounts, roles, audit logs, and sync status.
+SQLite models for accounts, roles, audit logs, sync status, integrations and
+sync rules, plus the versioned upgrades that bring an older database (GWS2AD
+or earlier AnyDirectory) up to date without losing anything.
 """
 
 from flask_sqlalchemy import SQLAlchemy
@@ -161,10 +163,41 @@ class AuditLog(db.Model):
     
     # IP address or hostname of admin making the change
     source = db.Column(db.String(120), nullable=True)
-    
+
+    # Which integration and sync rule the event is about (empty for sign-ins
+    # and settings). Added in schema version 2; older rows have neither.
+    integration_id = db.Column(db.Integer, nullable=True, index=True)
+    rule_id = db.Column(db.Integer, nullable=True)
+
+    # Words that mark a value that must never be stored. Values that are only
+    # True/False or a count (for example passwordChanged, codes_left) are kept.
+    _SECRET_WORDS = ('password', 'secret', 'token', 'otp', 'totp', 'credential', 'private_key', 'apikey', 'api_key')
+
     @staticmethod
-    def log_action(admin_username, action, target, status, details=None, source=None):
+    def redact(details):
+        """
+        A copy of details with anything that looks like a secret replaced.
+        The app never passes secrets here on purpose; this is a second line of
+        defense so a future mistake cannot write one to the database or logs.
+        """
+        if isinstance(details, dict):
+            out = {}
+            for k, v in details.items():
+                lk = str(k).lower()
+                if any(w in lk for w in AuditLog._SECRET_WORDS) and not isinstance(v, (bool, int, float, type(None))):
+                    out[k] = '[redacted]'
+                else:
+                    out[k] = AuditLog.redact(v)
+            return out
+        if isinstance(details, list):
+            return [AuditLog.redact(v) for v in details]
+        return details
+
+    @staticmethod
+    def log_action(admin_username, action, target, status, details=None, source=None,
+                   integration_id=None, rule_id=None):
         """Create an audit log entry (database row + a durable log file)"""
+        details = AuditLog.redact(details) if details else details
         log = AuditLog(
             admin_username=admin_username,
             action=action,
@@ -172,6 +205,8 @@ class AuditLog(db.Model):
             status=status,
             details=json.dumps(details) if details else None,
             source=source,
+            integration_id=integration_id,
+            rule_id=rule_id,
         )
         db.session.add(log)
         db.session.commit()
@@ -196,6 +231,8 @@ class AuditLog(db.Model):
             'status': self.status,
             'details': json.loads(self.details) if self.details else None,
             'source': self.source,
+            'integration_id': self.integration_id,
+            'rule_id': self.rule_id,
         }
     
     def __repr__(self):
@@ -223,15 +260,26 @@ class IgnoredSyncItem(db.Model):
     
     # Admin who added it
     added_by = db.Column(db.String(80), nullable=True)
-    
+
+    # The sync rule this applies to (schema version 2). Items made before
+    # sync rules existed belong to the default rule.
+    rule_id = db.Column(db.Integer, nullable=True, index=True)
+
     @staticmethod
-    def add_ignored_item(item_type, item_identifier, reason=None, added_by=None):
+    def _rule(rule_id):
+        """None means the default sync rule (how GWS2AD always worked)"""
+        return rule_id if rule_id is not None else SyncRule.default_id()
+
+    @staticmethod
+    def _find(item_type, item_identifier, rule_id=None):
+        return IgnoredSyncItem.query.filter_by(item_type=item_type, item_identifier=item_identifier,
+                                               rule_id=IgnoredSyncItem._rule(rule_id))
+
+    @staticmethod
+    def add_ignored_item(item_type, item_identifier, reason=None, added_by=None, rule_id=None):
         """Add an item to the ignore list"""
         # Check if already ignored
-        existing = IgnoredSyncItem.query.filter_by(
-            item_type=item_type,
-            item_identifier=item_identifier
-        ).first()
+        existing = IgnoredSyncItem._find(item_type, item_identifier, rule_id).first()
         if existing:
             return existing
         
@@ -239,7 +287,8 @@ class IgnoredSyncItem(db.Model):
             item_type=item_type,
             item_identifier=item_identifier,
             reason=reason,
-            added_by=added_by
+            added_by=added_by,
+            rule_id=IgnoredSyncItem._rule(rule_id),
         )
         db.session.add(item)
         db.session.commit()
@@ -257,16 +306,16 @@ class IgnoredSyncItem(db.Model):
         return text or None
 
     @staticmethod
-    def get_note(item_type, item_identifier):
-        item = IgnoredSyncItem.query.filter_by(item_type=item_type, item_identifier=item_identifier).first()
+    def get_note(item_type, item_identifier, rule_id=None):
+        item = IgnoredSyncItem._find(item_type, item_identifier, rule_id).first()
         if not item or item.reason == IgnoredSyncItem.DEFAULT_NOTE:
             return None
         return item.reason or None
 
     @staticmethod
-    def set_note(item_type, item_identifier, note):
+    def set_note(item_type, item_identifier, note, rule_id=None):
         """Change the note on an item that is already ignored. Returns False if it is not on the list."""
-        item = IgnoredSyncItem.query.filter_by(item_type=item_type, item_identifier=item_identifier).first()
+        item = IgnoredSyncItem._find(item_type, item_identifier, rule_id).first()
         if not item:
             return False
         item.reason = IgnoredSyncItem.clean_note(note)
@@ -274,29 +323,27 @@ class IgnoredSyncItem(db.Model):
         return True
 
     @staticmethod
-    def remove_ignored_item(item_type, item_identifier):
+    def remove_ignored_item(item_type, item_identifier, rule_id=None):
         """Remove an item from the ignore list"""
-        IgnoredSyncItem.query.filter_by(
-            item_type=item_type,
-            item_identifier=item_identifier
-        ).delete()
+        IgnoredSyncItem._find(item_type, item_identifier, rule_id).delete()
         db.session.commit()
     
     @staticmethod
-    def is_ignored(item_type, item_identifier):
+    def is_ignored(item_type, item_identifier, rule_id=None):
         """Check if an item is in the ignore list"""
-        return IgnoredSyncItem.query.filter_by(
-            item_type=item_type,
-            item_identifier=item_identifier
-        ).first() is not None
+        return IgnoredSyncItem._find(item_type, item_identifier, rule_id).first() is not None
     
     @staticmethod
-    def get_all_ignored():
-        """Get all ignored items"""
-        items = IgnoredSyncItem.query.order_by(IgnoredSyncItem.created_at.desc(), IgnoredSyncItem.id.desc()).all()
+    def get_all_ignored(rule_id=None, all_rules=False):
+        """Get ignored items (for one rule, or every rule with all_rules=True)"""
+        q = IgnoredSyncItem.query
+        if not all_rules:
+            q = q.filter_by(rule_id=IgnoredSyncItem._rule(rule_id))
+        items = q.order_by(IgnoredSyncItem.created_at.desc(), IgnoredSyncItem.id.desc()).all()
+        names = {r.id: r.name for r in SyncRule.query.all()}
         return [{'type': i.item_type, 'identifier': i.item_identifier,
                  'reason': None if i.reason == IgnoredSyncItem.DEFAULT_NOTE else i.reason,
-                 'added_by': i.added_by,
+                 'added_by': i.added_by, 'rule_id': i.rule_id, 'rule_name': names.get(i.rule_id, ''),
                  'added_at': i.created_at.isoformat() if i.created_at else None} for i in items]
     
     def __repr__(self):
@@ -493,6 +540,89 @@ def _migrate_roles():
                           "ON admins(role) WHERE role = 'owner'"))
 
 
+class Integration(db.Model):
+    """
+    One configured connection to a directory: a Google Workspace tenant, an
+    Active Directory domain, a Microsoft Entra tenant or an LDAP server. There
+    can be more than one of the same kind. See integrations.py.
+
+    config_source 'legacy' means the settings live in secrets.json.enc (made by
+    setup_secrets.py), which is how GWS2AD stored its one Google and one AD.
+    'stored' means non-secret settings are in config_json and secrets are in
+    secret_blob, encrypted with a key derived from SECRETS_KEY. Secrets are
+    never sent back to the browser.
+    """
+    __tablename__ = 'integrations'
+
+    id = db.Column(db.Integer, primary_key=True)
+    provider_type = db.Column(db.String(40), nullable=False, index=True)
+    name = db.Column(db.String(80), nullable=False)
+    enabled = db.Column(db.Boolean, default=True, nullable=False)
+    sync_enabled = db.Column(db.Boolean, default=True, nullable=False)    # may take part in sync rules
+    config_source = db.Column(db.String(20), default='stored', nullable=False)
+    config_json = db.Column(db.Text, nullable=True)
+    secret_blob = db.Column(db.Text, nullable=True)
+    last_test_at = db.Column(db.DateTime, nullable=True)
+    last_test_ok = db.Column(db.Boolean, nullable=True)
+    last_test_message = db.Column(db.String(300), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    created_by = db.Column(db.String(80), nullable=True)
+
+    @property
+    def config(self):
+        try:
+            return json.loads(self.config_json) if self.config_json else {}
+        except ValueError:
+            return {}
+
+    def __repr__(self):
+        return f'<Integration {self.id} {self.provider_type} {self.name!r}>'
+
+
+class SyncRule(db.Model):
+    """
+    A named one-way sync: a source integration (the source of truth) to a
+    destination integration. Version 1 supports Google Workspace to Active
+    Directory, the sync GWS2AD always ran. Rules never run on their own: a
+    person previews them and confirms (schedule 'manual').
+    """
+    __tablename__ = 'sync_rules'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(80), nullable=False)
+    source_id = db.Column(db.Integer, db.ForeignKey('integrations.id'), nullable=False)
+    destination_id = db.Column(db.Integer, db.ForeignKey('integrations.id'), nullable=False)
+    direction = db.Column(db.String(20), default='one_way', nullable=False)
+    objects = db.Column(db.String(120), default='users,groups,memberships,ous', nullable=False)
+    schedule = db.Column(db.String(40), default='manual', nullable=False)
+    conflict_policy = db.Column(db.String(40), default='source_wins', nullable=False)
+    enabled = db.Column(db.Boolean, default=True, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    created_by = db.Column(db.String(80), nullable=True)
+    last_run_at = db.Column(db.DateTime, nullable=True)
+    last_run_status = db.Column(db.String(20), nullable=True)      # success | partial | failed
+    last_run_error = db.Column(db.String(300), nullable=True)
+
+    source = db.relationship('Integration', foreign_keys=[source_id])
+    destination = db.relationship('Integration', foreign_keys=[destination_id])
+
+    @staticmethod
+    def default_id():
+        """The rule the old single-sync endpoints and the ignore list use when none is named"""
+        first = SyncRule.query.order_by(SyncRule.id).first()
+        return first.id if first else 1
+
+    def __repr__(self):
+        return f'<SyncRule {self.id} {self.source_id}->{self.destination_id}>'
+
+
+class SchemaMeta(db.Model):
+    """Small key/value table. 'version' is the database layout version (see run_migrations)."""
+    __tablename__ = 'schema_meta'
+    key = db.Column(db.String(40), primary_key=True)
+    value = db.Column(db.Text, nullable=True)
+
+
 class PasswordResetRequest(db.Model):
     """
     One "I forgot my password" request on the self-service reset page
@@ -522,6 +652,105 @@ class PasswordResetRequest(db.Model):
     used = db.Column(db.Boolean, default=False, nullable=False)          # finished or burned: cannot be used again
 
 
+# ---------------------------------------------------------------------------
+# Versioned upgrades
+# ---------------------------------------------------------------------------
+# Version 1: GWS2AD (accounts, roles, two-step, audit log, ignore list, reset requests).
+# Version 2: AnyDirectory integrations and sync rules; audit log and ignore list
+#            scoped to an integration / rule. Existing data is kept and assigned
+#            to the default Google Workspace and Active Directory integrations
+#            and the default "Google Workspace to Active Directory" rule.
+SCHEMA_VERSION = 2
+
+
+def _get_version():
+    row = db.session.get(SchemaMeta, 'version')
+    try:
+        return int(row.value) if row else 1
+    except (TypeError, ValueError):
+        return 1
+
+
+def _set_version(v):
+    row = db.session.get(SchemaMeta, 'version') or SchemaMeta(key='version')
+    row.value = str(v)
+    db.session.add(row)
+    db.session.commit()
+
+
+def _add_columns(table, wanted):
+    from sqlalchemy import inspect, text
+    existing = {c['name'] for c in inspect(db.engine).get_columns(table)}
+    missing = {name: ddl for name, ddl in wanted.items() if name not in existing}
+    if missing:
+        with db.engine.begin() as conn:
+            for name, ddl in missing.items():
+                conn.execute(text(f'ALTER TABLE {table} ADD COLUMN {name} {ddl}'))
+    return list(missing)
+
+
+def _backup_database_file(label):
+    """Copy the database file before an upgrade, so it can be put back by hand."""
+    import shutil
+    try:
+        from config import DATABASE_PATH
+        if DATABASE_PATH.exists() and DATABASE_PATH.stat().st_size > 0:
+            target = DATABASE_PATH.with_name(f'{DATABASE_PATH.name}.{label}.bak')
+            if not target.exists():
+                shutil.copy2(DATABASE_PATH, target)
+                print(f"[OK] Database copied to {target.name} before upgrading")
+    except Exception as e:
+        print(f"[WARN] Could not copy the database before upgrading: {e}")
+
+
+def _legacy_names():
+    """Readable names for the two default integrations, from the saved settings"""
+    from config import SECRETS, DEMO_AD_BASE_DN
+    subject = SECRETS.get('gws_subject') or ''
+    gws_name = subject.split('@', 1)[1] if '@' in subject else 'example.com'
+    base = SECRETS.get('ad_base_dn') or DEMO_AD_BASE_DN
+    dcs = [part.split('=', 1)[1] for part in base.split(',') if part.strip().lower().startswith('dc=')]
+    ad_name = '.'.join(dcs) if dcs else 'Active Directory'
+    return gws_name, ad_name
+
+
+def _migrate_to_2():
+    if Admin.query.count():                 # an existing install, not a brand new database
+        _backup_database_file('pre-v2')
+    _add_columns('audit_logs', {'integration_id': 'INTEGER', 'rule_id': 'INTEGER'})
+    _add_columns('ignored_sync_items', {'rule_id': 'INTEGER'})
+    if Integration.query.count() == 0:
+        gws_name, ad_name = _legacy_names()
+        db.session.add(Integration(id=1, provider_type='google_workspace', name=gws_name,
+                                   config_source='legacy', created_by='upgrade'))
+        db.session.add(Integration(id=2, provider_type='active_directory', name=ad_name,
+                                   config_source='legacy', created_by='upgrade'))
+        db.session.flush()
+        db.session.add(SyncRule(id=1, name='Google Workspace to Active Directory', source_id=1,
+                                destination_id=2, created_by='upgrade'))
+        db.session.commit()
+        print("[OK] Added the default Google Workspace and Active Directory integrations and sync rule")
+    from sqlalchemy import text
+    with db.engine.begin() as conn:
+        conn.execute(text('UPDATE ignored_sync_items SET rule_id = :r WHERE rule_id IS NULL'),
+                     {'r': SyncRule.default_id()})
+
+
+MIGRATIONS = {2: _migrate_to_2}
+
+
+def run_migrations():
+    """Bring the database up to SCHEMA_VERSION, one numbered step at a time."""
+    current = _get_version()
+    for version in range(current + 1, SCHEMA_VERSION + 1):
+        MIGRATIONS[version]()
+        _set_version(version)
+        print(f"[OK] Database upgraded to version {version}")
+    if current > SCHEMA_VERSION:
+        print(f"[WARN] The database is version {current}, newer than this app ({SCHEMA_VERSION}). "
+              "Use the newer app, or restore the backup made before the upgrade.")
+
+
 def init_db(app):
     """Initialize database and create default admin if needed"""
     from config import ADMIN_CONFIG
@@ -530,6 +759,7 @@ def init_db(app):
         db.create_all()
         _add_missing_admin_columns()
         _migrate_roles()
+        run_migrations()
         
         # Create default admin if none exist
         if Admin.query.count() == 0:

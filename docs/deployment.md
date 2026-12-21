@@ -1,6 +1,6 @@
 # Deployment
 
-Demo mode runs anywhere with `python app.py`. This page is for running GWS2AD for real, unattended, on a Windows server
+Demo mode runs anywhere with `python app.py`. This page is for running AnyDirectory for real, unattended, on a Windows server
 (the setup it was built and tested for). On Linux the same ideas apply with systemd instead of NSSM / Task Scheduler.
 
 **Best practice:** run it on a dedicated **member server**, not on a domain controller. A DC works, but any account with logon rights
@@ -9,7 +9,7 @@ there has a bigger blast radius, and it needs extra steps (below).
 ## 1. Install
 
 ```powershell
-cd C:\Tools\GWS2AD            # wherever you cloned it
+cd C:\Tools\AnyDirectory            # wherever you cloned it
 python -m venv venv
 venv\Scripts\activate
 pip install -r requirements.txt
@@ -53,14 +53,14 @@ Task Scheduler > Create Task (not Basic):
 
 1. **General:** name it, "Run whether user is logged on or not", the service account as the user. Leave "Run with highest privileges" **unchecked**.
 2. **Triggers:** At startup. **On a domain controller add a 2-minute delay**: AD's own services take a moment after boot, and the account cannot authenticate until they are up.
-3. **Actions:** Program `C:\Tools\GWS2AD\venv\Scripts\python.exe`, arguments `app.py`, start in `C:\Tools\GWS2AD`.
+3. **Actions:** Program `C:\Tools\AnyDirectory\venv\Scripts\python.exe`, arguments `app.py`, start in `C:\Tools\AnyDirectory`.
 4. **Settings:** restart on failure (for example every minute, 3 times).
 
 ### Manage it
 
 ```powershell
-Get-Service GWS2AD-Flask ; Restart-Service GWS2AD-Flask                 # service
-Start-ScheduledTask -TaskName "GWS2AD-Flask" ; Stop-ScheduledTask ...   # task
+Get-Service AnyDirectory-Flask ; Restart-Service AnyDirectory-Flask                 # service
+Start-ScheduledTask -TaskName "AnyDirectory-Flask" ; Stop-ScheduledTask ...   # task
 ```
 
 ## 4. HTTPS (do this before letting anyone else reach it)
@@ -97,7 +97,7 @@ If the files are missing it warns and falls back to HTTP.
 ### Firewall
 
 ```powershell
-New-NetFirewallRule -DisplayName "GWS2AD HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow -RemoteAddress <admin subnet>
+New-NetFirewallRule -DisplayName "AnyDirectory HTTPS" -Direction Inbound -Protocol TCP -LocalPort 443 -Action Allow -RemoteAddress <admin subnet>
 ```
 
 Restrict the rule to your admin network. This tool should never be reachable from the internet. Opening 443 does not extend an existing
@@ -110,7 +110,7 @@ Keep copies, stored apart from each other, of: `.env` (decryption key), `secrets
 
 ## Password reset page
 
-GWS2AD also starts the self-service reset page on a second port, **HTTPS only**, 8443 by default (change with `RESET_PORTAL_PORT`). It uses the same `cert.pem` and `key.pem` as step 4, even if the dashboard is still on HTTP, and does not start without them. Open that port in the firewall for your network. DNS cannot carry a port, so use a reverse proxy or have people type `:8443`. See [password-reset-portal.md](password-reset-portal.md).
+AnyDirectory also starts the self-service reset page on a second port, **HTTPS only**, 8443 by default (change with `RESET_PORTAL_PORT`). It uses the same `cert.pem` and `key.pem` as step 4, even if the admin app is still on HTTP, and does not start without them. Open that port in the firewall for your network. DNS cannot carry a port, so use a reverse proxy or have people type `:8443`. See [password-reset-portal.md](password-reset-portal.md).
 
 ## 6. Check it
 

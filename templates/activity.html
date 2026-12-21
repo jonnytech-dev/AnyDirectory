@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% from "_ad_mark.html" import icon %}
+{% block title %}Activity - {{ app_name }}{% endblock %}
+
+{% block content %}
+{% include "_page_data.html" %}
+<div class="page">
+    <div class="page-head">
+        <h1>Activity</h1>
+        <div class="actions">
+            <button type="button" class="btn" id="refreshBtn">{{ icon('refresh') }} Refresh</button>
+            <a class="btn" id="exportBtn" href="/api/v2/activity/export.csv">{{ icon('download') }} Export log</a>
+        </div>
+    </div>
+
+    <section class="panel" aria-label="Activity log">
+        <div class="toolbar">
+            <label class="search"><span class="sr-only">Search activity</span>{{ icon('search') }}<input class="form-input" type="search" id="q" placeholder="Search activity…" autocomplete="off"></label>
+            <select class="form-select" id="fAction" aria-label="Event type"><option value="">All event types</option></select>
+            <select class="form-select" id="fIntegration" aria-label="Integration"><option value="all">All integrations</option></select>
+            <select class="form-select" id="fResult" aria-label="Result"><option value="">All results</option></select>
+            <select class="form-select" id="fRange" aria-label="Date range">
+                <option value="1">Last 24 hours</option><option value="7" selected>Last 7 days</option><option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option><option value="all">All time</option><option value="custom">Custom range…</option>
+            </select>
+        </div>
+        <div class="toolbar" id="customRange" hidden>
+            <label class="form-label" for="fStart" style="margin:0">From</label><input class="form-input" type="date" id="fStart" style="width:auto">
+            <label class="form-label" for="fEnd" style="margin:0">To</label><input class="form-input" type="date" id="fEnd" style="width:auto">
+        </div>
+        <div class="tabs" role="tablist" aria-label="Category" id="catTabs" style="margin-bottom:.4rem">
+            <button type="button" role="tab" data-cat="all" aria-selected="true">All activity</button>
+            <button type="button" role="tab" data-cat="sync" aria-selected="false">Sync</button>
+            <button type="button" role="tab" data-cat="directory" aria-selected="false">Directory changes</button>
+            <button type="button" role="tab" data-cat="auth" aria-selected="false">Authentication</button>
+        </div>
+        <div class="table-wrap">
+            <table class="table stack">
+                <thead><tr>
+                    <th scope="col">Timestamp {{ icon('arrow-down', 'i i-sm') }}</th><th scope="col">Event</th><th scope="col">Integration</th>
+                    <th scope="col">Performed by</th><th scope="col">Result</th><th class="col-actions"><span class="sr-only">Details</span></th>
+                </tr></thead>
+                <tbody id="body"><tr><td colspan="6"><div class="skeleton"></div></td></tr></tbody>
+            </table>
+        </div>
+        <div class="panel-foot"><span class="muted" id="showing"></span><div class="pager" id="pager"></div></div>
+    </section>
+</div>
+
+<dialog class="dlg drawer" id="detailDialog" aria-labelledby="detailTitle">
+    <div class="dlg-inner">
+        <div class="dlg-head"><h2 id="detailTitle">Event</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body" id="detailBody"></div>
+    </div>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/activity.js') }}?v={{ asset_version('js/activity.js') }}"></script>
+{% endblock %}

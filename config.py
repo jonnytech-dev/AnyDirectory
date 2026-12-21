@@ -14,14 +14,18 @@ from dotenv import load_dotenv
 # Load .env file if it exists (for local development)
 load_dotenv()
 
-# --- Determine app root directory ---
-APP_ROOT = Path(__file__).parent
-DATABASE_PATH = APP_ROOT / "gw2ad.db"
-LOGS_PATH = APP_ROOT / "logs"
-SECRETS_FILE = APP_ROOT / "secrets.json.enc"
+# --- Where things live (see paths.py; ANYDIRECTORY_DATA_DIR moves them) ---
+import paths
+# A .env inside the data directory (Docker volumes) is read too; real
+# environment variables always win.
+load_dotenv(paths.DATA_DIR / '.env', override=False)
+APP_ROOT = paths.APP_ROOT
+DATABASE_PATH = paths.DATABASE_FILE
+LOGS_PATH = paths.LOGS_DIR
+SECRETS_FILE = paths.SECRETS_FILE
 
-# Create logs directory if it doesn't exist
-LOGS_PATH.mkdir(exist_ok=True)
+# Create the data and logs directories if they don't exist
+paths.ensure_dirs()
 
 
 def load_secrets():
@@ -64,7 +68,7 @@ try:
     SECRETS = load_secrets()
 except Exception as e:
     print(f"[ERROR] Failed to load secrets: {e}")
-    print("Exiting. Run 'python setup.py' first (it takes under a minute).")
+    print("Exiting. Run 'python setup_secrets.py' first (it takes under a minute).")
     exit(1)
 
 
@@ -110,7 +114,7 @@ ADMIN_CONFIG = {
 
 # --- Google Workspace Configuration ---
 GWS_CONFIG = {
-    'key_path': SECRETS.get('gws_key_path'),
+    'key_path': paths.resolve_key_path(SECRETS.get('gws_key_path')),
     'subject': SECRETS.get('gws_subject'),
     'customer': SECRETS.get('gws_customer'),
 }

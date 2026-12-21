@@ -10,7 +10,8 @@ import json
 from datetime import datetime
 from config import APP_ROOT
 
-BACKUP_DIR = APP_ROOT / "data_backup"
+import paths
+BACKUP_DIR = paths.BACKUP_DIR
 
 
 def create_pre_sync_backup(gws_connector):

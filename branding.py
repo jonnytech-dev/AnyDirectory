@@ -20,9 +20,9 @@ import json
 import os
 import re
 
-from config import APP_ROOT
+import paths
 
-BRAND_DIR = APP_ROOT / 'branding'
+BRAND_DIR = paths.BRANDING_DIR
 LOGO_FILE = BRAND_DIR / 'logo.png'
 META_FILE = BRAND_DIR / 'branding.json'
 
@@ -59,8 +59,21 @@ def logo_version():
         return 0
 
 
+def initials(name):
+    """Up to two letters for the badge shown when there is no logo:
+    'Acme Health' -> 'AH', 'JonnyTech' -> 'JT' (capitals inside one word), 'acme' -> 'A'."""
+    words = [w for w in re.split(r'[\s\-_.&]+', name or '') if w and w[0].isalnum()]
+    if not words:
+        return ''
+    if len(words) > 1:
+        return (words[0][0] + words[1][0]).upper()
+    caps = [c for c in words[0][1:] if c.isupper()]
+    return (words[0][0] + (caps[0] if caps else '')).upper()
+
+
 def get():
-    return {'org_name': org_name(), 'has_logo': has_logo(), 'logo_version': logo_version()}
+    name = org_name()
+    return {'org_name': name, 'initials': initials(name), 'has_logo': has_logo(), 'logo_version': logo_version()}
 
 
 def save_org_name(value):

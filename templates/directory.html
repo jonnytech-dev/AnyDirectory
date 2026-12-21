@@ -1,0 +1,122 @@
+{% extends "base.html" %}
+{% from "_ad_mark.html" import icon %}
+{% block title %}Directory - {{ app_name }}{% endblock %}
+
+{% block content %}
+{% include "_page_data.html" %}
+<div class="page">
+    <div class="page-head">
+        <h1>Directory</h1>
+        <div class="actions">
+            <button type="button" class="btn" id="refreshBtn">{{ icon('refresh') }} Refresh</button>
+            {% if can.create_user or can.create_group or page_caps.manage_ous %}
+            <button type="button" class="btn btn-primary" id="addBtn" data-action="add-user" hidden>{{ icon('plus') }} <span>Add user</span></button>
+            {% endif %}
+        </div>
+    </div>
+
+    <div class="provider-row" id="dirSelector" role="radiogroup" aria-label="Which directory" style="margin-bottom:1.3rem">
+        <div class="provider-card"><div class="skeleton" style="width:70%"></div></div>
+    </div>
+
+    <div class="tabs big" role="tablist" aria-label="Object type" id="kindTabs" style="margin-bottom:1.3rem">
+        <button type="button" role="tab" data-kind="users" aria-selected="true">Users<span class="count" id="cUsers"></span></button>
+        <button type="button" role="tab" data-kind="groups" aria-selected="false">Groups<span class="count" id="cGroups"></span></button>
+        <button type="button" role="tab" data-kind="ous" aria-selected="false"><span id="ouTabLabel">Organizational units</span><span class="count" id="cOus"></span></button>
+    </div>
+
+    <section class="panel" aria-label="Results">
+        <div id="dirNotice"></div>
+        <div class="toolbar">
+            <label class="search"><span class="sr-only">Search</span>{{ icon('search') }}<input class="form-input" type="search" id="q" placeholder="Search users…" autocomplete="off"></label>
+            <select class="form-select" id="ouFilter" aria-label="Organizational unit"><option value="">All organizational units</option></select>
+            <select class="form-select" id="statusFilter" aria-label="Status">
+                <option value="">All statuses</option><option value="active">Active</option><option value="suspended">Suspended</option><option value="disabled">Disabled</option>
+            </select>
+            <span class="spacer"></span>
+            {% if page_caps.export_directory %}
+            <a class="btn" id="exportBtn" href="/api/v2/directory/export.csv">{{ icon('download') }} Export</a>
+            {% endif %}
+        </div>
+        <div class="table-wrap">
+            <table class="table stack">
+                <thead id="head"></thead>
+                <tbody id="body"><tr><td><div class="skeleton"></div></td></tr></tbody>
+            </table>
+        </div>
+        <div class="panel-foot">
+            <span class="muted" id="showing"></span>
+            <div class="pager" id="pager"></div>
+        </div>
+    </section>
+</div>
+
+{# ---- User form (create and edit) #}
+<dialog class="dlg" id="userDialog" aria-labelledby="userDialogTitle">
+    <form class="dlg-inner" id="userForm" novalidate>
+        <div class="dlg-head"><h2 id="userDialogTitle">Add user</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body">
+            <div class="form-group" id="uDirWrap">
+                <label class="form-label" for="uDir">Directory</label>
+                <select class="form-select" id="uDir"></select>
+                <p class="field-hint" id="uDirHint"></p>
+            </div>
+            <div class="form-group"><label class="form-label" for="uEmail">Email</label><input class="form-input" id="uEmail" type="email" maxlength="254" autocomplete="off" required></div>
+            <div class="form-row">
+                <div class="form-group"><label class="form-label" for="uFirst">First name</label><input class="form-input" id="uFirst" maxlength="60" required></div>
+                <div class="form-group"><label class="form-label" for="uLast">Last name</label><input class="form-input" id="uLast" maxlength="60" required></div>
+            </div>
+            <div class="form-group" id="uOuWrap"><label class="form-label" for="uOu">Organizational unit</label><select class="form-select" id="uOu"></select></div>
+            <fieldset class="form-group" style="border:0;padding:0;margin:0 0 1rem">
+                <legend class="form-label" id="uPwLegend">Password</legend>
+                <div class="form-row">
+                    <div class="form-group password-wrap"><label class="sr-only" for="uPw">Password</label><input class="form-input" id="uPw" type="password" autocomplete="new-password" placeholder="Password"><button type="button" class="reveal" data-reveal="uPw" aria-label="Show password">{{ icon('eye') }}</button></div>
+                    <div class="form-group password-wrap"><label class="sr-only" for="uPw2">Confirm password</label><input class="form-input" id="uPw2" type="password" autocomplete="new-password" placeholder="Confirm password"><button type="button" class="reveal" data-reveal="uPw2" aria-label="Show password">{{ icon('eye') }}</button></div>
+                </div>
+                <p class="field-hint" id="uPwHint">At least 8 characters. It is set in every directory this account is created in.</p>
+            </fieldset>
+            <div class="form-group" id="uGroupsWrap"><span class="form-label">Groups</span><div class="picker" id="uGroups"></div></div>
+            <p class="field-error" id="uErr" role="alert" hidden></p>
+        </div>
+        <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary" id="uSave">Create user</button></div>
+    </form>
+</dialog>
+
+{# ---- Group form #}
+<dialog class="dlg" id="groupDialog" aria-labelledby="groupDialogTitle">
+    <form class="dlg-inner" id="groupForm" novalidate>
+        <div class="dlg-head"><h2 id="groupDialogTitle">Add group</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body">
+            <div class="form-group" id="gDirWrap"><label class="form-label" for="gDir">Directory</label><select class="form-select" id="gDir"></select><p class="field-hint" id="gDirHint"></p></div>
+            <div class="form-group"><label class="form-label" for="gName">Name</label><input class="form-input" id="gName" maxlength="64" required></div>
+            <div class="form-group" id="gEmailWrap"><label class="form-label" for="gEmail">Group email</label><input class="form-input" id="gEmail" type="email" maxlength="254"></div>
+            <div class="form-group"><label class="form-label" for="gDesc">Description</label><input class="form-input" id="gDesc" maxlength="250"></div>
+            <div class="form-group" id="gMembersWrap" hidden>
+                <span class="form-label">Members</span>
+                <label class="search" style="margin-bottom:.5rem"><span class="sr-only">Find people to add</span>{{ icon('search') }}<input class="form-input" type="search" id="gFind" placeholder="Find people to add…" autocomplete="off"></label>
+                <div class="picker" id="gMembers"></div>
+            </div>
+            <p class="field-error" id="gErr" role="alert" hidden></p>
+        </div>
+        <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary" id="gSave">Create group</button></div>
+    </form>
+</dialog>
+
+{# ---- OU form (Active Directory) #}
+<dialog class="dlg" id="ouDialog" aria-labelledby="ouDialogTitle">
+    <form class="dlg-inner" id="ouForm" novalidate>
+        <div class="dlg-head"><h2 id="ouDialogTitle">Add organizational unit</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button></div>
+        <div class="dlg-body">
+            <div class="form-group"><label class="form-label" for="oDir">Directory</label><select class="form-select" id="oDir"></select></div>
+            <div class="form-group"><label class="form-label" for="oParent">Inside</label><select class="form-select" id="oParent"></select></div>
+            <div class="form-group"><label class="form-label" for="oName">Name</label><input class="form-input" id="oName" maxlength="64" required></div>
+            <p class="field-error" id="oErr" role="alert" hidden></p>
+        </div>
+        <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary">Create</button></div>
+    </form>
+</dialog>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/directory.js') }}?v={{ asset_version('js/directory.js') }}"></script>
+{% endblock %}

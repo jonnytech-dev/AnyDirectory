@@ -12,6 +12,7 @@ secrets, Google, and AD are never touched.
 import json
 import os
 import re
+import secrets
 import shutil
 import sqlite3
 import sys
@@ -41,7 +42,7 @@ def build(accounts=OLD_ACCOUNTS):
     tmp = tempfile.mkdtemp(prefix='gws2ad_test_')
     for name in os.listdir(HERE):
         path = os.path.join(HERE, name)
-        if name in ('templates', 'static'):
+        if name in ('templates', 'static', 'providers', 'blueprints'):
             shutil.copytree(path, os.path.join(tmp, name))
         elif name.endswith('.py') and not name.startswith('test_'):
             shutil.copy(path, tmp)
@@ -101,6 +102,20 @@ class Helpers:
     # --- plain requests
     def GET(self, path, **kw): return self.client.get(path, **kw)
     def POST(self, path, data=None): return self.client.post(path, data=data or {})
+
+    def api_token(self):
+        """The session's CSRF token, which every API write must send as X-CSRF-Token (made the same way the pages make it)"""
+        with self.client.session_transaction() as sess:
+            if not sess.get('_csrf'):
+                sess['_csrf'] = secrets.token_hex(32)
+            return sess['_csrf']
+
+    def api(self, method, path, body=None, **kw):
+        """An API call the way the pages make it: JSON body plus the CSRF header"""
+        headers = dict(kw.pop('headers', {}) or {})
+        if method.upper() not in ('GET', 'HEAD', 'OPTIONS'):
+            headers.setdefault('X-CSRF-Token', self.api_token())
+        return self.client.open(path, method=method, json=body, headers=headers, **kw)
     @staticmethod
     def html(resp): return resp.get_data(as_text=True)
     @staticmethod
@@ -169,7 +184,7 @@ class Helpers:
         assert '/login/verify' in self.location(r), (username, self.location(r))
         page = self.html(self.GET('/login/verify'))
         r = self.POST('/login/verify', {'csrf_token': self.csrf(page), 'code': self.fresh_code(username)})
-        assert r.status_code == 302 and '/dashboard' in self.location(r), (username, r.status_code, self.location(r))
+        assert r.status_code == 302 and '/overview' in self.location(r), (username, r.status_code, self.location(r))
 
 
 def run(steps, label=''):

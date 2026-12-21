@@ -1,6 +1,6 @@
 # Password reset page
 
-A small second web page that starts together with GWS2AD, on the same computer but a different port. People use it to reset their own password, so an admin does not have to.
+A small second web page that starts together with AnyDirectory, on the same computer but a different port. People use it to reset their own password, so an admin does not have to.
 
 ## What the person sees
 
@@ -25,7 +25,7 @@ The Owner sets these in **Settings > Branding**:
 - **Logo:** PNG, JPG, WEBP or GIF, under 2 MB. SVG is refused, because an SVG can carry scripts. The upload is opened as a picture, shrunk to fit 480 x 480 and saved again as a clean PNG, so nothing hidden in the file is kept.
 - **Organization name:** shown under the logo and in the browser tab.
 
-With no logo the page shows the GWS2AD triangle, the same one the dashboard uses. The same logo and name also appear on the dashboard sign-in and two-step pages and in the dashboard header, so staff can see they are on your organization's pages. Without one, those pages keep the GWS2AD triangle. The files live in a `branding` folder next to `app.py` (`logo.png` and `branding.json`). It is left out of git, so every install keeps its own. Back it up with the rest of the folder if you care about it. Deleting that folder resets the page to the placeholder.
+With no logo the page shows the AnyDirectory mark. The same logo and name also appear on the admin sign-in and two-step pages and in the top bar, so staff can see they are on your organization's pages. Without one, those pages show the AnyDirectory mark. The files live in a `branding` folder in the data folder (next to `app.py` unless `ANYDIRECTORY_DATA_DIR` is set) (`logo.png` and `branding.json`). It is left out of git, so every install keeps its own. Back it up with the rest of the folder if you care about it. Deleting that folder resets the page to the placeholder.
 
 ## Who can use it
 
@@ -42,7 +42,7 @@ The page gives the **same answer** for every address, so it never reveals whethe
 | `RESET_TRUST_PROXY` | off | `true` if a reverse proxy in front sets `X-Forwarded-For`. Used for per-computer limits. Only turn on behind a proxy you control |
 | `RESET_SHOW_REASONS` | off | `true` shows a plain reason when a reset is refused (administrator account, locked account, account not found, not ready, too many requests, code could not be sent). Never shows error codes. Off by default because it tells anonymous visitors which accounts exist and which are administrators. The real reason is always in the audit log |
 
-It listens on the same interface as GWS2AD (`GWS2AD_HOST`).
+It listens on the same interface as AnyDirectory (`GWS2AD_HOST`).
 
 ### HTTPS only
 
@@ -87,7 +87,7 @@ Open the reset port (8443 by default) in the Windows firewall for the network pe
 ## Page design and hardening
 
 - The landing page explains what the page does and has the email box right on it. Every later step shows the address being reset, with a "Not you?" link.
-- Nothing on the pages mentions the admin dashboard. The session cookie is `reset_session`, there is no `/static` folder, only `/assets/reset.css` and the font are served (a fixed whitelist), and the `Server` header is removed.
+- Nothing on the pages mentions or links to the admin app. The session cookie is `reset_session`, there is no `/static` folder, only `/assets/reset.css`, the favicon and the font are served (a fixed whitelist), and the `Server` header is removed.
 - Visitors never see server errors or codes, only friendly sentences.
 
 ## Demo mode

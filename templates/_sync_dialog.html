@@ -1,0 +1,44 @@
+{# Sync preview and apply. Included by the Overview and Integrations pages; driven by static/js/sync.js.
+   Apply happens only from the confirm button, which exists only for people with Run sync. #}
+{% from "_ad_mark.html" import icon %}
+<dialog class="dlg wide" id="syncDialog" aria-labelledby="syncDialogTitle">
+    <div class="dlg-inner">
+        <div class="dlg-head">
+            <div>
+                <h2 id="syncDialogTitle">Preview sync</h2>
+                <div class="muted" id="syncRuleLine" style="font-size:.9rem"></div>
+            </div>
+            <button type="button" class="btn btn-icon" data-close aria-label="Close">{{ icon('x') }}</button>
+        </div>
+        <div class="dlg-body">
+            <div class="form-group" id="syncRulePick" hidden>
+                <label class="form-label" for="syncRuleSelect">Sync rule</label>
+                <select class="form-select" id="syncRuleSelect"></select>
+            </div>
+            <div id="syncPreviewContent" aria-live="polite"><div class="skeleton" style="width:60%"></div></div>
+        </div>
+        <div class="dlg-foot">
+            <div class="left">
+                <button type="button" class="switch" role="switch" aria-checked="false" id="emailToggleBtn" aria-labelledby="emailToggleLabel"
+                        {% if not can.trigger_sync %}disabled title="Needs the Run sync permission"{% endif %}></button>
+                <span id="emailToggleLabel">Email new users their first password</span>
+            </div>
+            {% if can.trigger_sync %}<a href="{{ url_for('settings_ignored') }}" id="ignoredLink" class="btn btn-ghost btn-sm">Ignore list</a>{% endif %}
+            <button type="button" class="btn" data-close>Close</button>
+            {% if can.trigger_sync %}
+            <button type="button" class="btn btn-primary" id="confirmSyncBtn" disabled>Apply sync</button>
+            {% endif %}
+        </div>
+    </div>
+</dialog>
+
+<dialog class="dlg" id="credentialsDialog" data-sticky="1" aria-labelledby="credTitle">
+    <div class="dlg-inner">
+        <div class="dlg-head"><h2 id="credTitle">First passwords for new users</h2></div>
+        <div class="dlg-body">
+            <div class="notice warn">{{ icon('alert') }}<p>These are shown once and are not saved anywhere. Give each person their password securely. They must change it when they first sign in.</p></div>
+            <div id="credentialsList" style="margin-top:1rem"></div>
+        </div>
+        <div class="dlg-foot"><button type="button" class="btn btn-primary" data-close>I have saved them</button></div>
+    </div>
+</dialog>

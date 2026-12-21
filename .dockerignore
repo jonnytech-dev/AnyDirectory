@@ -1,0 +1,35 @@
+# Never in the image: secrets, per-install state, keys and certificates
+.env
+.env.*
+secrets/
+secrets.json
+secrets.json.enc
+*.db
+*.db.*
+*.bak
+connection_mode.json
+keys/
+*.pem
+*.pfx
+*.key
+*.csr
+*.crt
+logs/
+data_backup/
+branding/
+
+# Not needed to run
+.git/
+.gitignore
+.vscode/
+.idea/
+__pycache__/
+*.pyc
+venv/
+.venv/
+tests/
+docs/
+install-windows-service.ps1
+docker-compose*.yml
+Dockerfile
+.github/

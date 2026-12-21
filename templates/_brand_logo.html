@@ -1,7 +1,3 @@
-{% if brand.has_logo %}<img class="logo-img" src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="{{ brand.org_name or 'Logo' }}">{% else %}<svg width="56" height="52" class="logo-svg" viewBox="0 0 56 52" fill="none" aria-hidden="true">
-    <path d="M28 8 L7.5 45 H48.5 Z" stroke="#4CCF86" stroke-width="4" stroke-linejoin="round"/>
-    <path d="M9 45 H47" stroke="#5CD690" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="28" cy="8" r="7" fill="#5BD58F"/>
-    <circle cx="8" cy="45" r="7" fill="#5BD58F"/>
-    <circle cx="48" cy="45" r="7" fill="#5BD58F"/>
-</svg>{% endif %}
+{# The organization's own logo when one is set (Settings > Branding), otherwise the AnyDirectory mark. #}
+{% from "_ad_mark.html" import ad_mark %}
+{% if brand.has_logo %}<img class="logo-img" src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="{{ brand.org_name or 'Logo' }}">{% else %}{{ ad_mark('brand') }}{% endif %}

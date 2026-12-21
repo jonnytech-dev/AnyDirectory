@@ -27,3 +27,7 @@ Thumbs.db
 
 # Per-install logo and name for the password reset page
 branding/
+
+# Docker Compose secrets
+secrets/
+docker-compose.yml

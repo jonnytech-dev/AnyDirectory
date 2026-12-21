@@ -56,7 +56,7 @@ Creating the service account gives it no Workspace access. Delegation is Google'
 
    | Scope | Why |
    |---|---|
-   | `admin.directory.user` (full) | The dashboard creates, edits and deletes users, so read-only is not enough |
+   | `admin.directory.user` (full) | The Directory page creates, edits and deletes users, so read-only is not enough |
    | `admin.directory.group` (full) | Same, including group membership |
    | `admin.directory.orgunit.readonly` | The app only reads your OU tree to mirror it into AD. It never creates or edits OUs in Google |
 
@@ -146,7 +146,7 @@ A special case with its own steps (log on as a batch job via GPO, NTFS rights). 
 
 ## Part 4. Email (optional but useful)
 
-New AD users get a temporary password. If the dashboard's **Email notifications** toggle is on, the app emails it to the person; if
+New AD users get a temporary password. If the sync preview's **Email notifications** switch is on, the app emails it to the person; if
 off, the sync shows each password once on screen.
 
 - Use a **dedicated mailbox** (for example `it-noreply@example.com`), not a personal one, so a leaked credential can only send as that one address.
