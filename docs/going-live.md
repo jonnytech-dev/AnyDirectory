@@ -1,7 +1,7 @@
 # Going Live: connecting your real Google Workspace and Active Directory
 
 This is the one-time setup. Do it in order. When you finish, `python setup_secrets.py --live` stores the values and
-**Settings > Connection** switches the app over. Nothing here is needed for Demo mode.
+The **Connection mode** panel at the top of **Integrations** switches the app over. Nothing here is needed for Demo mode.
 
 You will need: a Google Workspace **super admin**, someone who can create a Google Cloud project, and a Domain Admin
 on your Active Directory.
@@ -166,7 +166,7 @@ You will be asked for: the service account key path, the admin to act as, the cu
 service account DN or UPN and password, and the mail server details. They are stored encrypted in `secrets.json.enc`.
 Re-run the command any time to change values (Enter keeps a saved password).
 
-Then restart the app, sign in as the **Owner**, open **Settings > Connection**:
+Then sign in as the **Owner** and open **Integrations** (no restart needed; the app reads the new settings on the next page load). In the **Connection mode** panel at the top:
 
 1. **Run connection check.** Each line shows a tick or a cross with the reason.
 2. **Go Live**, entering your current 6-digit code. It re-runs the checks first and stays in Demo if any fail.

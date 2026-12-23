@@ -11,7 +11,7 @@ First run (about a minute, no Google or AD details needed):
 Later, when you are ready to connect your real systems:
     python setup_secrets.py --live
   Asks for the Google Workspace, Active Directory and email details and adds
-  them to the existing file. Then use Settings > Connection to switch to Live.
+  them to the existing file. Then use Integrations > Connection mode to switch to Live.
 
 For scripts and containers, set ANYDIRECTORY_OWNER_USERNAME and ANYDIRECTORY_OWNER_PASSWORD
 (the old GWS2AD_OWNER_* names still work) and add --non-interactive to the first run.
@@ -176,7 +176,7 @@ def add_live_settings():
         return False
 
     _save(secrets, key)
-    print("\n[OK] Saved. Restart the app, then sign in as the Owner and open Settings > Connection to run the check and go Live.\n")
+    print("\n[OK] Saved. The running app picks this up on its next page load (no restart). Sign in as the Owner and open Integrations > Connection mode to run the check and go Live.\n")
     return True
 
 

@@ -99,7 +99,7 @@ docker compose exec anydirectory python setup_secrets.py --live
 docker compose cp sa-key.json anydirectory:/data/keys/sa-key.json   # the Google key file
 ```
 
-Then switch to Live in **Settings > Connection** (Owner only). See
+Then switch to Live in the **Connection mode** panel at the top of **Integrations** (Owner only). No restart is needed after `setup_secrets.py`: the app reads the changed settings on the next page load. See
 [going-live.md](going-live.md). The AD connection is LDAPS; if your domain uses a private
 certificate authority, mount its certificate and point the AD settings at it.
 

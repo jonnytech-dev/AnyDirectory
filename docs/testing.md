@@ -38,7 +38,7 @@ Because these drive the real routes and templates, a test fails if a page is bro
 ## What the tests do not cover
 
 - The real Google Admin SDK and real LDAP. Demo's pretend connectors implement the same methods and return shapes, and are exercised end to end,
-  but only a live run proves your environment works. Use Settings > Connection > *Run connection check*.
+  but only a live run proves your environment works. Use Integrations > Connection mode > *Run connection check*.
 - Browser layout. The screenshots in `docs/images` were taken from a real headless browser run of the demo.
 
 ## Adding a test

@@ -156,6 +156,15 @@ def get_directory_cache():
 # from <meta name="csrf-token">. Another site cannot read that token, so it
 # cannot make a signed-in browser change anything. Reads (GET) are not checked.
 @app.before_request
+def pick_up_new_settings():
+    """`python setup_secrets.py --live` takes effect on the next request, no restart."""
+    import config
+    if config.reload_if_changed():
+        integrations.invalidate_caches(provisional=False)
+    return None
+
+
+@app.before_request
 def check_api_csrf():
     if not request.path.startswith('/api/') or request.method in ('GET', 'HEAD', 'OPTIONS'):
         return None
@@ -1028,17 +1037,13 @@ def settings_role_delete(role_id):
     return redirect(url_for('settings_roles', notice='role_deleted'))
 
 # =====================================================================
-# SETTINGS: CONNECTION (Demo / Live)
+# CONNECTION MODE (Demo / Live), shown at the top of the Integrations page
 # =====================================================================
 
-def _connection_page(user, error=None, results=None):
-    import config
-    return render_template(
-        'settings_connection.html', user=user, tab='connection',
-        is_demo=mode.is_demo(), missing=config.missing_live_settings(),
-        results=results, error=error,
-        notice=NOTICES.get(request.args.get('notice')),
-    )
+def _connection_page(user, error=None, results=None, status=200):
+    """The Integrations page with the Demo / Live panel's message or check results."""
+    from blueprints.pages import render_integrations
+    return render_integrations(mode_error=error, mode_results=results), status
 
 # ---------------------------------------------------------------- ignore list
 @app.route('/settings/ignored', methods=['GET'])
@@ -1196,11 +1201,12 @@ def settings_branding_logo():
 
 
 @app.route('/settings/connection', methods=['GET'])
-@settings_access(permissions.can_manage_connection)
+@login_required
 def settings_connection():
-    return _connection_page(get_current_user())
+    """The Demo / Live switch moved to the Integrations page; old links still land there."""
+    return redirect(url_for('pages.integrations') + '#connection-mode')
 
-@app.route('/settings/connection/test', methods=['POST'])
+@app.route('/integrations/connection/test', methods=['POST'])
 @settings_access(permissions.can_manage_connection)
 def settings_connection_test():
     """Read-only check of the saved Live settings. Works in either mode."""
@@ -1213,7 +1219,7 @@ def settings_connection_test():
     _log(user.username, 'connection_test', 'success')
     return _connection_page(user, results=connection_test.run_all())
 
-@app.route('/settings/connection/mode', methods=['POST'])
+@app.route('/integrations/connection/mode', methods=['POST'])
 @settings_access(permissions.can_manage_connection)
 def settings_connection_mode():
     user = get_current_user()
@@ -1234,11 +1240,11 @@ def settings_connection_mode():
             _log(user.username, 'mode_live', 'failed')
             return _connection_page(user, error='Live mode was not turned on because a check failed. Fix it and try again.', results=results)
     mode.set_mode(target, changed_by=user.username)
-    directory_cache.invalidate(provisional=False)
+    integrations.invalidate_caches(provisional=False)
     _log(user.username, 'mode_' + target, 'success')
-    return redirect(url_for('settings_connection', notice='now_live' if target == mode.LIVE else 'now_demo'))
+    return redirect(url_for('pages.integrations', notice='now_live' if target == mode.LIVE else 'now_demo'))
 
-@app.route('/settings/connection/reset-demo', methods=['POST'])
+@app.route('/integrations/connection/reset-demo', methods=['POST'])
 @settings_access(permissions.can_manage_connection)
 def settings_connection_reset_demo():
     user = get_current_user()
@@ -1250,7 +1256,7 @@ def settings_connection_reset_demo():
     reset_demo_data()
     directory_cache.invalidate(provisional=False)
     _log(user.username, 'demo_reset', 'success')
-    return redirect(url_for('settings_connection', notice='demo_reset'))
+    return redirect(url_for('pages.integrations', notice='demo_reset'))
 
 @app.errorhandler(403)
 def forbidden(error):

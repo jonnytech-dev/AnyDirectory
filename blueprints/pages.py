@@ -5,7 +5,7 @@ The four main pages. Each is a thin HTML shell; the data comes from the JSON
 API in api.py, which checks permissions on every call. Buttons a person may
 not use are left out of the page, and the server refuses them anyway.
 """
-from flask import Blueprint, abort, render_template
+from flask import Blueprint, abort, render_template, request
 
 import mode
 import permissions
@@ -38,10 +38,29 @@ def directory():
     return _page('directory.html')
 
 
+# Messages after switching Demo / Live on the Integrations page (?notice=...)
+MODE_NOTICES = {
+    'now_live': ('success', 'Live mode is on. The app now reads and changes your real Google Workspace and Active Directory.'),
+    'now_demo': ('success', 'Demo mode is on. The app uses sample data again and cannot change anything real.'),
+    'demo_reset': ('success', 'Sample data was reset.'),
+}
+
+
+def render_integrations(mode_error=None, mode_results=None):
+    """The Integrations page. Owners also get the Demo / Live panel at the top."""
+    import config
+    user = get_current_user()
+    panel = None
+    if permissions.can_manage_connection(user):
+        panel = {'missing': config.missing_live_settings(), 'error': mode_error, 'results': mode_results,
+                 'notice': MODE_NOTICES.get(request.args.get('notice'))}
+    return _page('integrations.html', mode_panel=panel)
+
+
 @bp.route('/integrations', methods=['GET'])
 @login_required
 def integrations():
-    return _page('integrations.html')
+    return render_integrations()
 
 
 @bp.route('/activity', methods=['GET'])

@@ -11,7 +11,7 @@ The sample company is fictional ("Northwind Community Center", example.com).
 It is built so the sync has something to do: some people exist in Google but
 not yet in AD, one name differs, and one AD account has no Google twin.
 
-Data resets when the app restarts. Settings > Connection has a reset button.
+Data resets when the app restarts. Integrations > Connection mode has a reset button.
 """
 import threading
 

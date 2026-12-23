@@ -417,6 +417,11 @@ def create_app():
     )
     db.init_app(portal)
 
+    @portal.before_request
+    def pick_up_new_settings():
+        import config
+        config.reload_if_changed()                             # setup_secrets.py --live, no restart
+
     @portal.context_processor
     def inject():
         return {'csrf_token': csrf_token, 'demo_mode': mode.is_demo(), 'app_title': APP_TITLE, 'brand': branding.get(),

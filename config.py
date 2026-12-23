@@ -183,7 +183,70 @@ _LIVE_SECRET_NAMES = {
 def missing_live_settings():
     """Names of saved settings Live mode still needs (empty list = ready). Reads the
     secrets themselves, so the demo placeholder base DN never counts as set."""
+    reload_if_changed()
     return sorted(name for name in _LIVE_SECRET_NAMES.values() if not SECRETS.get(name))
+
+
+# --- Picking up `setup_secrets.py --live` without a restart ---
+# The settings above are read once at start-up. When secrets.json.enc changes on
+# disk (someone ran setup_secrets.py while the app was running), the next request
+# reads it again and updates these dictionaries in place, so every module that
+# imported them sees the new values. GENERATION goes up by one each time, which
+# tells the cached Google / AD connectors to sign in again with the new settings.
+# A file that cannot be read (half written, wrong key) leaves the old values.
+import threading as _threading
+
+GENERATION = 0
+_reload_lock = _threading.Lock()
+
+
+def _mtime():
+    try:
+        st = SECRETS_FILE.stat()
+        return (st.st_mtime_ns, st.st_size)
+    except OSError:
+        return None
+
+
+_loaded_mtime = _mtime()
+_failed_mtime = None
+
+
+def _apply(secrets):
+    SECRETS.clear()
+    SECRETS.update(secrets)
+    ADMIN_CONFIG.update(username=SECRETS.get('admin_username'), password=SECRETS.get('admin_password'))
+    GWS_CONFIG.update(key_path=paths.resolve_key_path(SECRETS.get('gws_key_path')),
+                      subject=SECRETS.get('gws_subject'), customer=SECRETS.get('gws_customer'))
+    AD_CONFIG.update(server=SECRETS.get('ad_server'),
+                     base_dn=SECRETS.get('ad_base_dn') or DEMO_AD_BASE_DN,
+                     bind_dn=SECRETS.get('ad_bind_dn'), bind_password=SECRETS.get('ad_bind_password'))
+    SMTP_CONFIG.update(from_address=SECRETS.get('smtp_from_address'), password=SECRETS.get('smtp_password'),
+                       smtp_server=SECRETS.get('smtp_server') or 'smtp.gmail.com',
+                       smtp_port=int(SECRETS.get('smtp_port') or 587))
+
+
+def reload_if_changed():
+    """Read secrets.json.enc again if it changed since it was last read. True if it was."""
+    global GENERATION, _loaded_mtime, _failed_mtime
+    current = _mtime()
+    if current is None or current in (_loaded_mtime, _failed_mtime):
+        return False
+    with _reload_lock:
+        if current in (_loaded_mtime, _failed_mtime):
+            return False
+        try:
+            secrets = load_secrets()
+            _apply(secrets)
+        except Exception as e:
+            # Never print the values; the reason is enough. Tried again when the file changes again.
+            _failed_mtime = current
+            print(f"[WARNING] secrets.json.enc changed but could not be read, keeping the old settings: {type(e).__name__}")
+            return False
+        _loaded_mtime = current
+        GENERATION += 1
+    print("[OK] Settings reloaded from secrets.json.enc")
+    return True
 
 
 print("[OK] Configuration loaded")

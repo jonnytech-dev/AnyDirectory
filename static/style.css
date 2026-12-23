@@ -611,6 +611,17 @@ dialog.dlg::backdrop { background: rgba(5, 7, 8, .66); }
 .danger-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 1rem; }
 .danger-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; }
 .danger-actions .form-group { margin-bottom: 0; }
+
+/* Demo / Live panel at the top of the Integrations page */
+.mode-panel { margin-bottom: 1.1rem; border-left: 3px solid var(--off); }
+.mode-panel.is-live { border-left-color: var(--ok); }
+.mode-panel h2 { font-size: 1.05rem; margin: 0 0 .35rem; display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; }
+.mode-panel .muted { margin: 0 0 .6rem; }
+.mode-row { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 1rem;
+            padding: .8rem 0 0; margin-top: .8rem; border-top: 1px solid var(--border); }
+.mode-row .field-hint { margin: .15rem 0 0; }
+.mode-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; }
+.mode-actions .form-group { margin-bottom: 0; }
 .checklist { list-style: none; padding: 0; margin: .5rem 0 1rem; }
 .checklist li { padding: .3rem 0 .3rem 1.6rem; position: relative; color: var(--fg-2); }
 .checklist li::before { content: ''; position: absolute; left: .2rem; top: .75rem; width: 8px; height: 8px; border-radius: 50%; background: var(--ok); }

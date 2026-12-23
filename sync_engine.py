@@ -96,7 +96,7 @@ IT Department"""
             
             with smtplib.SMTP(SMTP_CONFIG['smtp_server'], SMTP_CONFIG['smtp_port']) as server:
                 server.starttls()
-                server.login(SMTP_CONFIG['from_address'], SMTP_CONFIG['smtp_password'])
+                server.login(SMTP_CONFIG['from_address'], SMTP_CONFIG['password'])
                 server.send_message(msg)
             
             self.log(f"[EMAIL] Sent account-ready email to {user_email}")

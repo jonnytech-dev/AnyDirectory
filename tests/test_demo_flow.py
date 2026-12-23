@@ -28,12 +28,12 @@ def api(method, path, body=None):
 
 
 def conn_token():
-    return H.csrf(H.html(H.GET('/settings/connection')))
+    return H.csrf(H.html(H.GET('/integrations')))
 
 
 def switch(target, code=None):
-    return H.POST('/settings/connection/mode', {'csrf_token': conn_token(), 'mode': target,
-                                                 'code': H.fresh_code('admin') if code is None else code})
+    return H.POST('/integrations/connection/mode', {'csrf_token': conn_token(), 'mode': target,
+                                                     'code': H.fresh_code('admin') if code is None else code})
 
 
 def sign_in_all():
@@ -152,26 +152,30 @@ def creating_is_all_or_nothing_across_ad_and_google():
     assert {'create_user', 'create_group'} <= H.audit_actions()
 
 
-def only_the_owner_sees_the_connection_tab():
-    assert 'href="/settings/connection"' in H.html(H.GET('/settings/profile'))
+def only_the_owner_sees_the_connection_mode_panel():
+    page = H.html(H.GET('/integrations'))
+    assert 'id="connection-mode"' in page and 'action="/integrations/connection/mode"' in page
+    # the old Settings tab is gone; its address leads to the panel
+    assert 'href="/settings/connection"' not in H.html(H.GET('/settings/profile'))
+    r = H.GET('/settings/connection')
+    assert r.status_code == 302 and H.location(r).endswith('/integrations#connection-mode')
     for name in ('boss2', 'helper', 'viewer'):
         H.sign_in(name)
-        assert H.GET('/settings/connection').status_code == 403, name
-        assert 'href="/settings/connection"' not in H.html(H.GET('/settings/profile')), name
-        r = H.POST('/settings/connection/mode', {'csrf_token': 'x', 'mode': 'live', 'code': '000000'})
-        assert r.status_code in (400, 403), (name, r.status_code)
+        assert 'id="connection-mode"' not in H.html(H.GET('/integrations')), name
+        for path in ('/integrations/connection/mode', '/integrations/connection/test', '/integrations/connection/reset-demo'):
+            r = H.POST(path, {'csrf_token': 'x', 'mode': 'live', 'code': '000000'})
+            assert r.status_code in (400, 403), (name, path, r.status_code)
     H.sign_in('admin')
 
 
 def going_live_needs_the_code_and_saved_settings():
-    assert 'Not' not in H.html(H.GET('/settings/connection')) or True
     page = H.html(switch('live', code='000000'))
     assert 'not correct' in page
     page = H.html(switch('live'))
     assert 'need' in page and 'saved first' in page
     import mode
     assert mode.get_mode() == 'demo'
-    page = H.html(H.POST('/settings/connection/test', {'csrf_token': conn_token()}))
+    page = H.html(H.POST('/integrations/connection/test', {'csrf_token': conn_token()}))
     assert 'not saved yet' in page
 
 
@@ -198,8 +202,8 @@ def passing_checks_turn_live_on_and_demo_can_be_restored():
         assert r.status_code == 302 and 'now_live' in H.location(r)
         assert mode.get_mode() == 'live'
         assert 'Demo mode.' not in H.html(H.GET('/dashboard'))
-        assert 'Live mode' in H.html(H.GET('/settings/connection'))
-        assert H.POST('/settings/connection/reset-demo', {'csrf_token': conn_token()}).status_code == 400   # sample data only exists in Demo
+        assert 'Connection mode: <span class="pill s-ok">Live' in H.html(H.GET('/integrations'))
+        assert H.POST('/integrations/connection/reset-demo', {'csrf_token': conn_token()}).status_code == 400   # sample data only exists in Demo
         r = switch('demo')
         assert r.status_code == 302 and 'now_demo' in H.location(r)
     finally:
@@ -209,7 +213,7 @@ def passing_checks_turn_live_on_and_demo_can_be_restored():
 
 def reset_puts_the_sample_data_back():
     assert api('POST', '/api/groups', {'email': 'newgroup@example.com', 'name': 'NewGroup', 'description': 'x'})[0] in (200, 201)
-    r = H.POST('/settings/connection/reset-demo', {'csrf_token': conn_token()})
+    r = H.POST('/integrations/connection/reset-demo', {'csrf_token': conn_token()})
     assert r.status_code == 302 and 'demo_reset' in H.location(r)
     assert 'newgroup@example.com' not in json.dumps(api('GET', '/api/groups')[1])
     s, p = api('GET', '/api/sync-preview')
@@ -238,6 +242,41 @@ def no_real_credentials_are_needed_anywhere():
     assert not any(k.startswith(('gws_', 'ad_', 'smtp_')) for k in data), data.keys()
 
 
+
+def saved_settings_are_picked_up_without_a_restart():
+    """`setup_secrets.py --live` while the app runs: the next request reads the new file."""
+    import config, mode
+    from cryptography.fernet import Fernet
+    path = os.path.join(env.tmp, 'secrets.json.enc')
+    original = open(path, 'rb').read()
+    cipher = Fernet(os.environ['SECRETS_KEY'].encode())
+    data = json.loads(cipher.decrypt(original))
+    data.update({'gws_key_path': 'keys/sa-key.json', 'gws_subject': 'admin@example.org', 'gws_customer': 'my_customer',
+                 'ad_server': 'dc1.example.org', 'ad_base_dn': 'OU=Sync,DC=example,DC=org',
+                 'ad_bind_dn': 'svc@example.org', 'ad_bind_password': 'not-a-real-password',
+                 'smtp_from_address': 'it@example.org', 'smtp_password': 'not-a-real-password'})
+    before = config.GENERATION
+    try:
+        assert 'not saved yet' in H.html(H.GET('/integrations'))
+        open(path, 'wb').write(cipher.encrypt(json.dumps(data).encode()))
+        page = H.html(H.GET('/integrations'))
+        assert config.GENERATION == before + 1
+        assert config.GWS_CONFIG['subject'] == 'admin@example.org' and config.AD_CONFIG['server'] == 'dc1.example.org'
+        assert config.SMTP_CONFIG['password'] == 'not-a-real-password'
+        assert config.missing_live_settings() == []
+        assert 'not saved yet' not in page and 'Run connection check' in page
+        assert 'not-a-real-password' not in page                  # never shown
+        assert mode.get_mode() == 'demo'                          # saving settings never switches to Live
+        # a half-written or unreadable file keeps the last good settings
+        open(path, 'wb').write(b'garbage')
+        H.GET('/integrations')
+        assert config.GWS_CONFIG['subject'] == 'admin@example.org' and config.GENERATION == before + 1
+    finally:
+        open(path, 'wb').write(original)
+        H.GET('/integrations')
+    assert not config.GWS_CONFIG['subject'] and config.missing_live_settings()
+
+
 STEPS = [
     ("A fresh install with no Google / AD / email settings starts in Demo with a banner", starts_in_demo_with_no_credentials),
     ("Sample users, groups and org units load on the dashboard", sample_data_fills_the_dashboard),
@@ -245,7 +284,7 @@ STEPS = [
     ("A sync changes the pretend AD, sends no email, and hands temp passwords to the admin", a_sync_changes_the_pretend_ad_and_sends_no_email),
     ("Creating and deleting users works in Demo and the cache follows", creating_and_deleting_in_demo_works_and_the_cache_follows),
     ("Creating a user or group is all-or-nothing across AD and Google, with clear errors", creating_is_all_or_nothing_across_ad_and_google),
-    ("Only the Owner can see or use the Connection tab", only_the_owner_sees_the_connection_tab),
+    ("Only the Owner can see or use the Demo / Live panel", only_the_owner_sees_the_connection_mode_panel),
     ("Going Live needs a correct code and saved settings", going_live_needs_the_code_and_saved_settings),
     ("A failing connection check keeps Demo on and says why", a_failed_check_keeps_demo_on),
     ("Passing checks turn Live on, and Demo can be restored", passing_checks_turn_live_on_and_demo_can_be_restored),
@@ -253,6 +292,7 @@ STEPS = [
     ("A damaged or tampered mode file means Demo", the_mode_file_is_never_trusted_when_damaged),
     ("Mode changes, resets and syncs were audited", mode_changes_were_audited),
     ("The app's secrets hold no Google / AD / email values in this setup", no_real_credentials_are_needed_anywhere),
+    ("Settings saved by setup_secrets.py are used without a restart", saved_settings_are_picked_up_without_a_restart),
 ]
 
 if __name__ == '__main__':

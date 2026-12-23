@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from "_ad_mark.html" import icon %}
+{% from "_macros.html" import code_field with context %}
 {% block title %}Integrations - {{ app_name }}{% endblock %}
 
 {% block content %}
@@ -13,6 +14,66 @@
             {% endif %}
         </div>
     </div>
+
+    {% if mode_panel %}
+    <section class="panel mode-panel {{ '' if demo_mode else 'is-live' }}" id="connection-mode" aria-labelledby="modeTitle">
+        {% if mode_panel.notice %}<div class="alert alert-{{ mode_panel.notice[0] }}"><div>{{ mode_panel.notice[1] }}</div></div>{% endif %}
+        {% if mode_panel.error %}<div class="alert alert-error"><div class="alert-icon">⚠</div><div>{{ mode_panel.error }}</div></div>{% endif %}
+        <div class="mode-head">
+            <div>
+                <h2 id="modeTitle">Connection mode: <span class="pill {{ 's-off' if demo_mode else 's-ok' }}">{{ 'Demo' if demo_mode else 'Live' }}</span></h2>
+                <p class="muted">
+                {% if demo_mode %}
+                    Every integration on this page shows <strong>sample data</strong>, including ones you added with your own settings.
+                    Nothing is sent to Google, Active Directory or Entra ID, and no email is sent. Go Live to use your real settings.
+                {% else %}
+                    Integrations use your real settings. Syncs and edits change your real directories.
+                {% endif %}
+                </p>
+            </div>
+        </div>
+
+        {% if mode_panel.results %}
+        <ul class="info-list">
+            {% for name, ok, message in mode_panel.results %}
+            <li><strong>{{ '✔' if ok else '✖' }} {{ name }}:</strong> {{ message }}</li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+
+        {% if mode_panel.missing %}
+            <p class="muted">These settings for the default connections are not saved yet, so Live mode cannot be turned on:</p>
+            <ul class="info-list">{% for name in mode_panel.missing %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
+            <p class="field-hint">Save them on the server with <code>python setup_secrets.py --live</code>
+            (in Docker: <code>docker compose exec anydirectory python setup_secrets.py --live</code>), then reload this page.
+            No restart is needed. Passwords and keys are never typed into this web page.</p>
+        {% else %}
+            <form method="POST" action="{{ url_for('settings_connection_test') }}" class="mode-row">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div><strong>Check the saved settings</strong>
+                    <p class="field-hint">Signs in to Google Workspace, Active Directory and email and reads one item. It changes nothing.</p></div>
+                <button type="submit" class="btn">Run connection check</button>
+            </form>
+        {% endif %}
+
+        <form method="POST" action="{{ url_for('settings_connection_mode') }}" class="mode-row" autocomplete="off"
+              data-confirm="{{ 'Turn on Live mode? Syncs and edits will change your real systems.' if demo_mode else 'Go back to Demo mode with sample data?' }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="mode" value="{{ 'live' if demo_mode else 'demo' }}">
+            <div><strong>{{ 'Switch to Live' if demo_mode else 'Switch back to Demo' }}</strong>
+                <p class="field-hint">{% if demo_mode %}Runs the connection check first. Live only turns on if every check passes.{% else %}Nothing is deleted. The app just stops talking to the real systems.{% endif %}</p></div>
+            <div class="mode-actions">{{ code_field() }}<button type="submit" class="btn {{ 'btn-primary' if demo_mode else '' }}">{{ 'Go Live' if demo_mode else 'Use Demo' }}</button></div>
+        </form>
+
+        {% if demo_mode %}
+        <form method="POST" action="{{ url_for('settings_connection_reset_demo') }}" class="mode-row">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div><strong>Reset sample data</strong><p class="field-hint">Puts the sample people, groups and AD accounts back as they were.</p></div>
+            <button type="submit" class="btn">Reset</button>
+        </form>
+        {% endif %}
+    </section>
+    {% endif %}
 
     <section class="panel" style="margin-bottom:1.1rem" aria-label="Sync health">
         <div class="panel-head" style="margin:0">

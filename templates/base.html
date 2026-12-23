@@ -61,7 +61,7 @@
     {% if demo_mode %}
     <div class="demo-banner" role="status">
         <span><strong>Demo mode.</strong> You are looking at sample data. Nothing here touches a real directory.</span>
-        {% if caps and caps.manage_connection %}<a href="{{ url_for('settings_connection') }}">Connection settings</a>{% endif %}
+        {% if caps and caps.manage_connection %}<a href="{{ url_for('pages.integrations') }}#connection-mode">Switch to Live</a>{% endif %}
     </div>
     {% endif %}
 

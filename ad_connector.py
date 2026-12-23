@@ -780,6 +780,10 @@ def get_ad_connector():
     if mode.is_demo():
         from mock_connectors import get_mock_ad
         return get_mock_ad()
-    if not hasattr(_thread_local, 'connector') or _thread_local.connector is None:
+    import config
+    # Sign in again when secrets.json.enc was changed (config.reload_if_changed)
+    if getattr(_thread_local, 'connector', None) is None or getattr(_thread_local, 'generation', None) != config.GENERATION:
+        _thread_local.connector = None
         _thread_local.connector = ADConnector()
+        _thread_local.generation = config.GENERATION
     return _thread_local.connector

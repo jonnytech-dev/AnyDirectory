@@ -41,7 +41,7 @@ The key and the encrypted file are kept apart on purpose: having only one of the
 | `smtp_server`, `smtp_port` | Live (default `smtp.gmail.com`, `587`) | Mail server, STARTTLS |
 | `smtp_from_address`, `smtp_password` | Live | Sender and its (app) password |
 
-The Settings > Connection page lists which Live values are still missing. Secrets are never typed into the web page.
+The Connection mode panel at the top of **Integrations** lists which Live values are still missing. Secrets are never typed into the web page.
 
 ## `.env` switches
 
@@ -74,4 +74,4 @@ The Settings > Connection page lists which Live values are still missing. Secret
 
 - **Email notifications** (switch at the bottom of the sync preview): on emails each new person their username and temporary password; off shows temporary passwords once on screen. Needs the "Run sync" permission to change.
 - **Ignore list** (sync preview and Settings > Ignore list): AD users, groups and OUs that a sync must not delete. In the preview, click **Keep in AD** (and say why, if you like; notes are up to 200 characters); ignored items move to an "Ignored" section at the bottom, where **Stop ignoring** undoes it. Settings > Ignore list shows all of them (type, who added it, when, note) with search, a type filter, **Edit note** and **Stop ignoring**. Needs "Preview sync" to read and "Run sync" to change.
-- **Settings > Connection** (Owner only): Run connection check, Go Live / Use Demo, Reset sample data.
+- **Integrations > Connection mode** (Owner only): Run connection check, Go Live / Use Demo, Reset sample data.

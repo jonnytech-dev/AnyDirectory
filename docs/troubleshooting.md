@@ -1,6 +1,6 @@
 # Troubleshooting
 
-**Start here:** Settings > Connection > *Run connection check* (Live mode, Owner). It signs in to Google, AD and the mail server and says which fails and why.
+**Start here:** Integrations > Connection mode > *Run connection check* (Live mode, Owner). It signs in to Google, AD and the mail server and says which fails and why.
 Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; the Activity page lists every event.
 
 ## The app will not start
@@ -19,8 +19,9 @@ Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; t
 
 | Symptom | Fix |
 |---|---|
-| The sample data changed or vanished | It lives in memory and resets on restart. Settings > Connection > Reset |
-| Settings has no Connection tab | Only the Owner sees it |
+| The sample data changed or vanished | It lives in memory and resets on restart. Integrations > Connection mode > Reset |
+| No Connection mode panel on Integrations | Only the Owner sees it |
+| An integration I set up still shows sample data | The app is in Demo mode, where every integration shows sample data. Go Live in Integrations > Connection mode |
 | "Live mode needs ... saved first" | Run `python setup_secrets.py --live`, restart, try again |
 | "Live mode was not turned on because a check failed" | Read the lines under the message. Each says what failed |
 

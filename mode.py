@@ -8,7 +8,7 @@ The choice lives in a small file next to the app, so it survives restarts
 and needs no database. A fresh install has no file, which means Demo: the
 app is safe to try with no credentials and can't change anything real.
 
-Only the Owner can switch it (see the Settings > Connection page).
+Only the Owner can switch it (the Connection mode panel on the Integrations page).
 """
 import json
 import os

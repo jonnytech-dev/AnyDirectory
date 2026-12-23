@@ -116,4 +116,4 @@ AnyDirectory also starts the self-service reset page on a second port, **HTTPS o
 
 - Sign in, run **Sync Workspace to AD** and read the preview.
 - After a reboot, confirm it came back on its own.
-- Settings > Connection > **Run connection check** shows Google, AD and mail at a glance.
+- Integrations > Connection mode > **Run connection check** shows Google, AD and mail at a glance.

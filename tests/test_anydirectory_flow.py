@@ -432,7 +432,7 @@ def inline_scripts_carry_the_nonce_and_no_inline_handlers_remain():
         for attrs in re.findall(r'<script([^>]*)>', text):
             assert 'src=' in attrs or 'nonce=' in attrs or 'application/json' in attrs, f'{path}: <script{attrs}>'
     # the confirm prompts moved to data-confirm (handled in app.js)
-    detail = H.GET('/settings/connection').get_data(as_text=True)
+    detail = H.GET('/integrations').get_data(as_text=True)
     assert 'data-confirm=' in detail and 'onsubmit' not in detail
 
 
