@@ -5,7 +5,7 @@ Active Directory LDAP connector.
 Handles all AD operations: read users/groups, create, update, delete.
 """
 
-from ldap3 import Server, Connection, ALL, MODIFY_REPLACE, MODIFY_ADD, MODIFY_DELETE, SUBTREE, LEVEL
+from ldap3 import Server, Connection, ALL, MODIFY_REPLACE, MODIFY_ADD, MODIFY_DELETE, SUBTREE, LEVEL, BASE
 from ldap3.utils.conv import escape_filter_chars
 from config import AD_CONFIG
 import secrets
@@ -25,7 +25,17 @@ def friendly_ad_error(raw):
     if '0000052d' in low or ('constraint' in low and 'unicodepwd' in low) or 'password' in low and ('complex' in low or 'policy' in low or 'history' in low):
         why = ("The password does not meet the Active Directory password policy "
                "(usually minimum length, complexity, or password history). Try a longer one with upper and lower case letters, a number and a symbol")
-    elif 'unwilling' in low or 'ssl' in low or 'ldaps' in low or 'secure connection' in low:
+    elif ('eof occurred' in low or 'socket sending' in low or 'socket receiving' in low or 'session terminated' in low
+          or 'connection reset' in low or 'broken pipe' in low or 'connection aborted' in low):
+        why = ("The connection to Active Directory was closed by the domain controller (this happens after it sits idle). "
+               "Try again; a new connection is made automatically")
+    elif 'certificate verify failed' in low or 'certificate_verify_failed' in low:
+        why = ("The domain controller's LDAPS certificate could not be verified. Point the CA certificate setting at the "
+               "certificate of the authority that issued it, or check the server name matches the certificate")
+    elif 'wrong version number' in low or 'handshake' in low or 'unsupported protocol' in low:
+        why = ("A secure (LDAPS) connection could not be set up. Check the domain controller has a certificate for LDAPS "
+               "and that port 636 is open")
+    elif 'unwilling' in low or 'secure connection' in low:
         why = "Active Directory only allows setting passwords over a secure (LDAPS) connection, and this connection is not secure"
     elif 'insufficient' in low or 'access' in low and 'denied' in low or '00002098' in low:
         why = "The sync account does not have permission to do this in Active Directory"
@@ -103,8 +113,40 @@ class ADConnector:
             )
             
             print(f"[OK] Connected to Active Directory: {self.cfg['server']}")
+            self._last_used = time.monotonic()
         except Exception as e:
             raise Exception(f"Failed to connect to Active Directory: {e}")
+
+    # A domain controller closes connections that sit idle (MaxConnIdleTime, 15 minutes by
+    # default) and the server may restart. A connection kept for reuse is checked before it
+    # is handed out again after a pause, and replaced if it no longer answers.
+    IDLE_CHECK_SECONDS = 60
+
+    def ensure_alive(self):
+        """Reconnect if the connection was closed or no longer answers. Call before reusing a kept connector."""
+        now = time.monotonic()
+        conn = self.conn
+        closed = conn is None or getattr(conn, 'closed', True)
+        if not closed and now - getattr(self, '_last_used', 0) < self.IDLE_CHECK_SECONDS:
+            self._last_used = now
+            return self
+        alive = False
+        if not closed:
+            try:
+                # The cheapest read there is: the base DN itself, no attributes
+                alive = bool(conn.search(self.cfg['base_dn'], '(objectClass=*)', search_scope=BASE, attributes=['1.1']))
+            except Exception:
+                alive = False
+        if not alive:
+            try:
+                if conn is not None:
+                    conn.unbind()
+            except Exception:
+                pass
+            self.conn = None
+            self._connect()
+        self._last_used = time.monotonic()
+        return self
     
     @staticmethod
     def sanitize_samaccountname(raw, max_len=20):
@@ -786,4 +828,5 @@ def get_ad_connector():
         _thread_local.connector = None
         _thread_local.connector = ADConnector()
         _thread_local.generation = config.GENERATION
-    return _thread_local.connector
+        return _thread_local.connector
+    return _thread_local.connector.ensure_alive()

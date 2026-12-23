@@ -11,6 +11,7 @@ Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; t
 | `SECRETS_KEY environment variable not set` | `.env` is missing or not in the app folder. A service must start in the app folder |
 | `Could not decrypt secrets file` | `.env` and `secrets.json.enc` do not belong together. Restore both from the same backup, or run setup again |
 | `No dashboard admin account is configured` | The database is empty and the secrets have no Owner. Run `python setup_secrets.py` |
+| `socket sending error` / `EOF occurred in violation of protocol` (AD) | The domain controller closed an idle connection. The app now checks a kept connection before reusing it and reconnects, so this should not recur; if it does at the first connection, LDAPS itself is failing: check the DC has an LDAPS certificate and port 636 is reachable |
 | Import errors | The virtual environment is not active (your prompt should show `(venv)`), or run `pip install -r requirements.txt` again. Python 3.10+ |
 | I changed the Owner password in setup but the old one still works | The Owner is created only on first start. Change it in Settings > Profile, or delete `gw2ad.db` to start fresh |
 | Nothing at `http://localhost:5000` from another computer | By default it listens on this computer only. Set `GWS2AD_HOST=0.0.0.0` in `.env` (and use HTTPS) |

@@ -78,7 +78,8 @@ class ActiveDirectoryProvider(DirectoryProvider):
         if key not in cache:
             from ad_connector import ADConnector
             cache[key] = ADConnector(cfg)
-        return cache[key]
+            return cache[key]
+        return cache[key].ensure_alive()          # the DC may have closed it while idle
 
     def base_dn(self):
         return self.connector().cfg.get('base_dn', '')
