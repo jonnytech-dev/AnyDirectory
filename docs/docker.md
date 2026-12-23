@@ -95,9 +95,16 @@ Live mode needs the Google, AD and mail settings. Run the same setup as on a ser
 inside the container:
 
 ```bash
+# 1. the Google key file into /data/keys, owned by the app's user (uid 10001)
+docker run --rm -v <project>_anydirectory-data:/data -v /folder/with/the/key:/src alpine \
+  sh -c "mkdir -p /data/keys && cp /src/<key file>.json /data/keys/ && chown -R 10001:10001 /data/keys && chmod 600 /data/keys/*.json"
+docker compose exec anydirectory ls -l /data/keys/          # the exact name, owned by anydirectory
+# 2. the settings; for the key path type keys/<exact file name>, not a path on the server
 docker compose exec anydirectory python setup_secrets.py --live
-docker compose cp sa-key.json anydirectory:/data/keys/sa-key.json   # the Google key file
 ```
+
+Run `setup_secrets.py` inside the container as shown. Run on the server itself, it would save to the cloned folder,
+which the container does not read. Paths you enter are paths inside the container.
 
 Then switch to Live in the **Connection mode** panel at the top of **Integrations** (Owner only). No restart is needed after `setup_secrets.py`: the app reads the changed settings on the next page load. See
 [going-live.md](going-live.md). The AD connection is LDAPS; if your domain uses a private

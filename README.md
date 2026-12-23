@@ -73,7 +73,7 @@ with Google Workspace:
 | | |
 |---|---|
 | **Overview** | Your organization's name and logo, every connected directory and its status, whether AD is in sync, totals, recent activity and pending changes. |
-| **Directory** | Users, groups and OUs from every directory in one table. Search, filter, export to CSV, and add, edit or delete where the directory allows it. Set passwords and change group members. |
+| **Directory** | Users, groups and OUs from every directory in one table. Search, filter, export to CSV, and add, edit or delete where the directory allows it. Add a user or group to **all directories** at once, or to one. Set passwords and change group members. |
 | **Sync with preview** | One-way sync from Google Workspace to Active Directory. Read the preview, keep anything you don't want removed, then confirm. |
 | **Integrations** | Add and test connections, see what each one can do, turn them on or off, and manage sync rules. |
 | **Activity** | A searchable log of sign-ins, connection tests, changes, syncs and password events, with a CSV export. Passwords, codes and keys are never recorded. |
@@ -158,7 +158,7 @@ Microsoft Authenticator, Authy, 1Password and others), type the 6-digit code, an
 You land on the **Overview**, full of sample people. Click **Preview sync**, read the preview, and press **Confirm**.
 
 That's it. A yellow banner on every page reminds you that you are in Demo mode. The sample data resets when the app
-restarts, or from **Settings → Connection → Reset**.
+restarts, or from **Integrations → Connection mode → Reset**.
 
 > [!TIP]
 > Step 2 created two files next to `app.py`: `secrets.json.enc` (your settings, encrypted) and `.env` (the key that
@@ -169,6 +169,14 @@ restarts, or from **Settings → Connection → Reset**.
 The Docker image runs as a normal (non-root) user with a read-only file system. It serves the admin app and the
 password reset page over HTTPS.
 
+> [!IMPORTANT]
+> **Inside the container, everything lives in `/data`.** The settings file, the database, the logo and the Google
+> key file are all in that one folder (a Docker volume). Two things follow from this:
+> - Run the admin tools **inside** the container with `docker compose exec anydirectory python ...`.
+>   A plain `python setup_secrets.py` on the server saves to the cloned folder, which the container never reads.
+> - Paths you type into AnyDirectory are paths **inside the container**, such as `keys/my-key.json`.
+>   A path on your server, such as `/volume1/docker/...`, does not exist inside the container.
+
 **1. Get the files**
 
 ```bash
@@ -177,21 +185,28 @@ cd AnyDirectory
 cp docker-compose.example.yml docker-compose.yml
 ```
 
+Open `docker-compose.yml` and change `ANYDIRECTORY_HOSTNAME` to your server's name. Ports `443` (admin app) and
+`8443` (password reset page) must be free; change the left-hand numbers under `ports:` if they are not.
+
 **2. Create the encryption key and the first password**
 
 ```bash
 mkdir -p secrets
 docker run --rm python:3.12-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'" > secrets/secrets_key
-echo 'choose-a-strong-password' > secrets/owner_password
+printf '%s' 'choose-a-strong-password' > secrets/owner_password
 ```
 
-Keep `secrets/secrets_key` safe: it unlocks your saved settings. The Owner password is only used on the first start,
-so you can delete that file afterwards.
+Keep a copy of `secrets/secrets_key` somewhere safe, away from the server. It unlocks your saved settings and two-step
+sign-in pairings: without it they cannot be read. The Owner password is only used on the first start.
+
+> Moving from GWS2AD? Do not make a new key. Put the `SECRETS_KEY` from your old `.env` in `secrets/secrets_key`,
+> do not create `owner_password`, and follow [Moving an existing install](#moving-an-existing-install-into-docker).
 
 **3. Start it**
 
 ```bash
 docker compose up -d --build
+docker compose ps          # shows "healthy" after about 30 seconds
 ```
 
 **4. Open it**
@@ -201,31 +216,118 @@ docker compose up -d --build
 | Admin app | `https://your-server/` |
 | Password reset page | `https://your-server:8443/` |
 
-Sign in as `owner` with the password from step 2. The first start makes a self-signed certificate, so your browser
-shows a warning until you add your own. Run admin commands inside the container like this:
+Sign in as `owner` with the password from step 2 and set up two-step sign-in. The first start makes a self-signed
+certificate, so your browser shows a warning until you add your own. The app starts in **Demo mode** with sample data.
+
+Admin commands always run inside the container:
 
 ```bash
-docker compose exec anydirectory python setup_secrets.py --live    # enter real directory details
+docker compose exec anydirectory python setup_secrets.py --live    # enter or change real directory details
 docker compose exec anydirectory python reset_2fa.py <username>    # someone lost their authenticator
 docker compose exec anydirectory python unlock_account.py <username>
 ```
 
-Certificates, volumes and upgrades are covered in [docs/docker.md](docs/docker.md).
+Certificates, volumes, backups and upgrades are covered in [docs/docker.md](docs/docker.md).
 
 ## Connect your real directories
 
 Going live means AnyDirectory reads your real Google Workspace and makes changes in your real Active Directory.
-Most of the work is a one-time setup on the Google and AD side.
+Most of the work is a one-time setup on the Google and AD side ([docs/going-live.md](docs/going-live.md)): a Google
+service account with domain-wide delegation, a limited AD service account, and LDAPS turned on.
 
-| Step | What to do | Guide |
-|:-:|---|---|
-| 1 | Create a Google service account and a limited AD service account, and turn on LDAPS | [docs/going-live.md](docs/going-live.md) |
-| 2 | Put the Google key file in the `keys/` folder | [docs/going-live.md](docs/going-live.md) |
-| 3 | Run `python setup_secrets.py --live` and answer the questions | [docs/configuration.md](docs/configuration.md) |
-| 4 | In the app, open **Settings → Connection**, press **Run connection check**, then **Go Live** | [docs/going-live.md](docs/going-live.md) |
-| 5 | Optional: add Microsoft Entra ID or LDAP from the **Integrations** page | [docs/integrations.md](docs/integrations.md) |
+> [!NOTE]
+> In **Demo mode every integration shows sample data**, including ones you add with your own settings. Nothing real is
+> used until the Owner presses **Go Live**.
 
-The connection check only reads. If any check fails, the app stays in Demo mode.
+### Step 1: Put the Google key file in the container
+
+The key file is the `.json` file you downloaded for the Google service account. Copy it into `/data/keys/` inside
+the container and give it to the app's user (uid `10001`):
+
+```bash
+docker volume ls | grep anydirectory-data        # the volume name, e.g. anydirectory_anydirectory-data
+
+docker run --rm -v anydirectory_anydirectory-data:/data -v /path/to/folder/with/the/key:/src alpine \
+  sh -c "mkdir -p /data/keys && cp /src/your-key-file.json /data/keys/ && chown -R 10001:10001 /data/keys && chmod 600 /data/keys/*.json"
+```
+
+Check that the container can see it, and note the **exact** file name:
+
+```bash
+docker compose exec anydirectory ls -l /data/keys/
+# -rw------- 1 anydirectory anydirectory 2410 ... workspace-ad-sync-123456-abcdef.json
+```
+
+The owner must show as `anydirectory`. If your `docker-compose.yml` maps a server folder to `/data` instead of using
+a volume, put the file in that folder's `keys/` and run `sudo chown 10001:10001` and `sudo chmod 600` on it.
+
+### Step 2: Save your settings
+
+```bash
+docker compose exec anydirectory python setup_secrets.py --live
+```
+
+It asks for the Google, Active Directory and email details and stores them encrypted in `/data/secrets.json.enc`.
+For the key path, type a **relative** path with the exact file name from step 1:
+
+```
+keys/workspace-ad-sync-123456-abcdef.json
+```
+
+Run it again any time to change a value; pressing Enter keeps the saved one. **No restart is needed**: the app reads
+the new settings on the next page load. Passwords and keys are never typed into the web page.
+
+### Step 3: Check, then go live
+
+1. Sign in as the **Owner** and open **Integrations**. The **Connection mode** panel at the top lists any settings that
+   are still missing.
+2. Press **Run connection check**. It signs in to Google, AD and email and reads one item each. It changes nothing.
+3. Press **Go Live** and enter your 6-digit code. Live only turns on if every check passes; otherwise the app stays in
+   Demo and says what failed. Live needs the Google, Active Directory **and** email settings.
+4. Optional: add Microsoft Entra ID, LDAP or more domains with **Add integration**
+   ([docs/integrations.md](docs/integrations.md)). Press **Test connection** on each card; an added connection must
+   pass it before it can sync.
+
+### Moving an existing install into Docker
+
+To keep the settings, accounts and history of a GWS2AD or AnyDirectory install that ran without Docker:
+
+1. **Back up** the old folder: `gw2ad.db`, `secrets.json.enc`, `.env`, `connection_mode.json`, `keys/`, `branding/`,
+   `cert.pem`, `key.pem`.
+2. Put the `SECRETS_KEY` value from the old `.env` in `secrets/secrets_key`. The key must be the one the old
+   `secrets.json.enc` was made with. Do not create `secrets/owner_password`, and remove the `ANYDIRECTORY_OWNER_*`
+   lines and the `owner_password` secret from `docker-compose.yml`: the accounts already exist.
+3. Create the volumes without starting the app, then copy the old files in:
+
+   ```bash
+   docker compose build && docker compose create
+   docker run --rm -v anydirectory_anydirectory-data:/data -v /path/to/old/install:/old alpine \
+     sh -c "cd /old && cp -a gw2ad.db secrets.json.enc connection_mode.json keys branding /data/ ; chown -R 10001:10001 /data"
+   docker run --rm -v anydirectory_anydirectory-certs:/certs -v /path/to/old/install:/old alpine \
+     sh -c "cp /old/cert.pem /old/key.pem /certs/ ; chown -R 10001:10001 /certs"
+   ```
+
+4. `docker compose up -d`. On the first start the database is upgraded (a backup is made first, `gw2ad.db.pre-v2.bak`).
+5. If the old key path was a full path (such as `C:\GWS2AD\keys\sa-key.json`), change it to `keys/<file name>` with
+   `setup_secrets.py --live` as in step 2.
+
+To copy only the settings file into a running container, back up the current one first with
+`docker compose exec anydirectory cp /data/secrets.json.enc /data/secrets.json.enc.bak`, then copy it in the same way.
+
+### If something does not work
+
+| What you see | What it means and what to do |
+|---|---|
+| Integrations still show sample data | The app is in Demo mode. Press **Go Live** in the Connection mode panel |
+| My settings are not picked up | They were saved outside the container. Run `docker compose exec anydirectory python setup_secrets.py --live` |
+| Key file not found / `No such file` | The path is a server path or the name is wrong. Run `docker compose exec anydirectory ls -l /data/keys/` and use `keys/<exact name>` |
+| `cp: can't stat '/src/...'` when copying | The file is not in the folder you mounted. Find it with `sudo find / -name "part-of-the-name*" 2>/dev/null` and mount that folder, or upload it again |
+| Permission denied on the key file | Run the copy command again (it sets the owner to `10001`), or `sudo chown 10001:10001` the file |
+| Log says `secrets.json.enc changed but could not be read` | The file was made with a different key. The app keeps the old settings. Use the key from the `.env` it came with |
+| `unauthorized_client` | Domain-wide delegation is missing, has the wrong Client ID, or a scope is missing |
+| `invalid_grant` | The admin email the service account acts as is not a super admin, or is suspended |
+
+More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
 > [!WARNING]
 > **Read this before going live.** A sync can delete things.

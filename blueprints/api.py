@@ -352,7 +352,7 @@ def remove_rule(rule_id):
     from database import IgnoredSyncItem
     kept = IgnoredSyncItem.query.filter_by(rule_id=rule.id).count()
     if kept and not body.get('confirm_ignored'):
-        return _err(f'This rule has {kept} item(s) on its keep list. They will be forgotten.', 409, ignored=kept,
+        return _err(f'This rule has {kept} item(s) on its ignore list. They will be forgotten.', 409, ignored=kept,
                     confirm_needed=True)
     IgnoredSyncItem.query.filter_by(rule_id=rule.id).delete()
     name = rule.name
@@ -472,7 +472,7 @@ def directory_capabilities(integration_id):
     view = integrations.IntegrationView(row)
     provider = integrations.provider_for(view)
     return jsonify({'capabilities': sorted(provider.capabilities()), 'write_block': integrations.write_block_reason(view),
-                    'paired': _paired_name(view)})
+                    'follows': integrations.follow_note(view), 'paired': _paired_name(view)})
 
 
 def _paired_name(view):
@@ -534,10 +534,44 @@ def _write(integration_id, kind, object_id=None):
     except Exception as e:
         result = (502, {'error': f'The directory could not be reached: {str(e)[:200]}'}, 'failed', {'error': str(e)[:300]})
     status, body, audit_status, details = result
+    if status == 200:
+        details = _destination_followup(view, provider, kind, method, data, body, details, user.username)
     if audit_status:
         log(user.username, AUDIT[key], audit_status, details, target=target, integration_id=row.id)
     clear_reads()
     return jsonify(body), status
+
+
+def _destination_followup(view, provider, kind, method, data, body, details, username):
+    """
+    A direct change in a connection that a sync rule writes to. A create goes on that
+    rule's ignore list (or the sync would delete it for missing from the source); edits
+    and deletes say what the next sync may do. Changes body['message']; returns details.
+    """
+    rules = integrations.incoming_rules(view)
+    if not rules:
+        return details
+    sources = ', '.join(r.source.name for r in rules if r.source) or 'the source'
+    note = ''
+    if method == 'POST':
+        ident = ''
+        if kind == 'users':
+            ident = data.get('email') if isinstance(data.get('email'), str) else ''
+        elif kind == 'groups' and isinstance(data.get('name'), str):
+            ident = provider.connector().sanitize_samaccountname(data['name'].strip().replace(' ', ''))
+        elif kind == 'ous':
+            ident = body.get('dn') or ''
+        kept = integrations.keep_direct_create(view, kind, ident, username)
+        if kept:
+            note = f' It was put on the ignore list of {", ".join(chr(34) + n + chr(34) for n in kept)}, so the sync from {sources} will not delete it.'
+            details = dict(details or {}, kept_for_rules=kept)
+    elif method == 'DELETE' and kind in ('users', 'groups'):
+        note = f' If it still exists in {sources}, the next sync will create it here again.'
+    elif method == 'PUT' and kind in ('users', 'groups'):
+        note = f' If it also exists in {sources}, the next sync may set names and members back to match it.'
+    if note and isinstance(body.get('message'), str):
+        body['message'] += note
+    return details
 
 
 def _dispatch(view, provider, kind, method, object_id, data):
@@ -583,6 +617,162 @@ def _dispatch(view, provider, kind, method, object_id, data):
 @api_permission('read')
 def directory_create(integration_id, kind):
     return _write(integration_id, kind)
+
+
+# ---------------------------------------------------------------------------
+# Directory: creating one user or group in several directories at once
+# ---------------------------------------------------------------------------
+MAX_TARGETS = 50
+
+
+def create_targets(kind):
+    """
+    Where a new user or group may be created directly: enabled connections whose
+    provider can create it, minus sync destinations (they follow their source).
+    Returns (targets, covered): targets are (view, provider) pairs; covered maps
+    a destination's id to the Google connection whose create also makes it there.
+    """
+    cap = WRITE_CAPS[(kind, 'POST')]
+    targets, covered = [], {}
+    for row in integrations.all_rows():
+        view = integrations.IntegrationView(row)
+        if not row.enabled:
+            continue
+        try:
+            provider = integrations.provider_for(view)
+        except ProviderError:
+            continue
+        if not provider.supports(cap):
+            continue
+        if row.provider_type == 'active_directory' and integrations.write_block_reason(view):
+            continue
+        targets.append((view, provider))
+    for view, _provider in targets:
+        if view.provider_type == 'google_workspace':
+            dest, _rule = integrations.paired_destination(view)
+            if dest is not None:
+                covered[dest.id] = view
+    return targets, covered
+
+
+def _already_exists(kind, view, provider, data):
+    """Name of the directory where this user or group already exists, or None. Raises if it cannot be checked."""
+    conns = [(view, provider.connector())]
+    if view.provider_type == 'google_workspace':
+        dest, _rule = integrations.paired_destination(view)
+        if dest is not None:
+            conns.append((dest, integrations.provider_for(dest).connector()))
+    email = (data.get('email') or '').strip().lower() if isinstance(data.get('email'), str) else ''
+    name = (data.get('name') or '').strip() if isinstance(data.get('name'), str) else ''
+    for v, conn in conns:
+        if kind == 'users':
+            found = conn.get_user_security_info(email) if v.provider_type == 'google_workspace' else conn.has_user(email)
+        elif v.provider_type == 'google_workspace':
+            found = any((g.get('email') or '').lower() == email for g in conn.get_all_groups())
+        else:
+            sam = conn.sanitize_samaccountname(name.replace(' ', '')).lower()
+            found = any((g.get('samAccountName') or '').lower() == sam for g in conn.get_all_groups())
+        if found:
+            return v.name
+    return None
+
+
+@bp.route('/directory/many/<kind>', methods=['POST'])
+@api_permission('read')
+def directory_create_many(kind):
+    """
+    Create one user or group in every chosen directory. The browser sends the
+    connection ids; each must be one this person may create in, or nothing is done.
+    Everything is checked first (no duplicates anywhere), then each directory is
+    written in turn and reported on its own. A directory that fails does not undo
+    the ones that already succeeded, and the reply says so.
+    """
+    if kind not in ('users', 'groups'):
+        return _err('Unknown action.', 404)
+    user = get_current_user()
+    perm = WRITE_PERMS[(kind, 'POST')]
+    if not user.has_permission(perm):
+        return _err('You do not have permission to do this.', 403)
+    data = json_body()
+    wanted = data.get('targets')
+    if (not isinstance(wanted, list) or not wanted or len(wanted) > MAX_TARGETS
+            or not all(isinstance(i, int) and not isinstance(i, bool) for i in wanted)):
+        return _err('Choose at least one directory.')
+    targets, covered = create_targets(kind)
+    by_id = {view.id: (view, provider) for view, provider in targets}
+    unknown = [i for i in wanted if i not in by_id]
+    if unknown:
+        return _err('One of the chosen directories cannot have this added to it. Reload the page and try again.', 409)
+    chosen = [by_id[i] for i in dict.fromkeys(wanted)]
+    # An AD that a chosen Google copies to gets the account in the same step; never create it twice
+    chosen_ids = {v.id for v, _ in chosen}
+    chosen = [(v, p) for v, p in chosen if not (v.id in covered and covered[v.id].id in chosen_ids)]
+    body = {k: v for k, v in data.items() if k != 'targets'}
+    noun = SINGULAR[kind].capitalize()
+
+    # Checks that apply to every directory, before anything is written
+    if kind == 'users':
+        email = body.get('email') if isinstance(body.get('email'), str) else ''
+        pw = body.get('password') if isinstance(body.get('password'), str) else ''
+        if not all(isinstance(body.get(k), str) and body.get(k).strip() for k in ('email', 'firstName', 'lastName', 'password')):
+            return _err('Missing required fields (email, first name, last name, password)')
+        if not isinstance(body.get('confirmPassword'), str) or body['confirmPassword'].strip() != pw.strip():
+            return _err('The two passwords do not match. Nothing was created.')
+        label = email.strip()
+    else:
+        if not isinstance(body.get('name'), str) or not body['name'].strip():
+            return _err('A group name is required.')
+        if any(v.provider_type == 'google_workspace' for v, _ in chosen) and not (isinstance(body.get('email'), str) and body['email'].strip()):
+            return _err('Google groups need an email address.')
+        g_email = body['email'].strip() if isinstance(body.get('email'), str) else ''
+        label = g_email or body['name'].strip()
+    if len(chosen) > 1:
+        # Org units and groups belong to one Google tenant; with several, use the top level and no groups
+        if sum(1 for v, _ in chosen if v.provider_type == 'google_workspace') > 1:
+            body['orgUnitPath'] = '/'
+            body['groups'] = []
+    target = f'{SINGULAR[kind]}:{label}'[:255]
+    for view, provider in chosen:
+        try:
+            where = _already_exists(kind, view, provider, body)
+        except Exception as e:
+            return _err(f'Not created. {view.name} could not be checked: {str(e)[:200]} Nothing was created.', 502)
+        if where:
+            return _err(f'Not created. {label} already exists in {where}. Nothing was created anywhere.', 409)
+
+    results = []
+    for view, provider in chosen:
+        try:
+            status, reply, audit_status, details = _dispatch(view, provider, kind, 'POST', None, dict(body))
+        except (ProviderError, UnsupportedOperation) as e:
+            status, reply, audit_status, details = 409, {'error': str(e)}, 'failed', {'error': str(e)[:300]}
+        except Exception as e:
+            status, reply, audit_status, details = 502, {'error': f'{view.name} could not be reached: {str(e)[:200]}'}, 'failed', {'error': str(e)[:300]}
+        ok = status == 200
+        if ok and view.provider_type == 'active_directory':
+            details = _destination_followup(view, provider, kind, 'POST', body, reply, details, user.username)
+        if audit_status:
+            log(user.username, AUDIT[(kind, 'POST')], audit_status, dict(details or {}, bulk=True),
+                target=target, integration_id=view.id)
+        also = [d.name for d_id, src in covered.items() if src.id == view.id for d in [integrations.get_row(d_id)] if d]
+        results.append({'integration_id': view.id, 'name': view.name, 'ok': ok, 'also': also,
+                        'kept': bool(ok and (details or {}).get('kept_for_rules')),
+                        'message': reply.get('message') if ok else reply.get('error', 'Failed.')})
+    clear_reads()
+
+    done = [r for r in results if r['ok']]
+    failed = [r for r in results if not r['ok']]
+    places = lambda rs: ', '.join(r['name'] + (f' (and {", ".join(r["also"])})' if r['also'] else '') for r in rs)
+    kept = [r['name'] for r in done if r['kept']]
+    kept_note = (f' In {", ".join(kept)} it was put on the sync ignore list, so the sync will not delete it there.' if kept else '')
+    if not failed:
+        return jsonify({'success': True, 'results': results, 'message': f'{noun} {label} created in {places(done)}.{kept_note}'})
+    why = ' '.join(f'{r["name"]}: {r["message"]}' for r in failed)
+    if not done:
+        return jsonify({'error': f'Not created anywhere. {why}', 'results': results}), 400
+    return jsonify({'success': True, 'partial': True, 'results': results,
+                    'message': f'{noun} {label} was created in {places(done)} but NOT in {", ".join(r["name"] for r in failed)}. '
+                               f'{why} What was created was not removed; add it to the others separately or delete it.{kept_note}'})
 
 
 @bp.route('/directory/<int:integration_id>/<kind>/<path:object_id>', methods=['PUT', 'DELETE'])

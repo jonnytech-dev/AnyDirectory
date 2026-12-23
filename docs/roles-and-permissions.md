@@ -49,7 +49,7 @@ These are not ticked per person; they follow the role.
 | Add or remove OUs on the Directory page | Yes | Yes | No |
 | Export the directory as CSV | Yes | Yes | No |
 
-A directory that is the destination of a sync rule (Active Directory by default) is read-only on the Directory page for everyone: change its source instead. Microsoft Entra ID and LDAP connections are read-only in this version.
+Every writable directory can be changed on the Directory page by anyone with the matching permission, including a sync destination (Active Directory by default). Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
 
 Everyone who can sign in can **view** the Overview and Directory. Buttons a person cannot use are hidden, and the server refuses the request
 anyway if someone calls the API directly. That is tested for every account type against every route.

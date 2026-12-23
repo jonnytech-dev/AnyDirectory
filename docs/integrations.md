@@ -13,12 +13,35 @@ change or remove integrations and rules, and each change asks for the Owner's cu
 | Provider | Status | Reads | Writes | Sync | Notes |
 |---|---|---|---|---|---|
 | Google Workspace | Read and write | Users, groups, org units | Users, groups, members, passwords | Source | Org units are read-only (the delegated scope cannot change them) |
-| Active Directory | Read and write | Users, groups, OUs | Users, groups, members, passwords, empty OUs | Destination | LDAPS only. Read-only on the Directory page while it is a sync destination |
+| Active Directory | Read and write | Users, groups, OUs | Users, groups, members, passwords, empty OUs | Destination | LDAPS only. Can be changed directly on the Directory page even while it is a sync destination (see below) |
 | Microsoft Entra ID | **Read-only** | Users, groups, administrative units | None | No | Administrative units are shown as administrative units, never as OUs |
 | LDAP directory | **Read-only** | Users, groups, OUs | None | No | LDAPS or StartTLS only, with certificate checks. Plain LDAP is refused |
 
 What a provider cannot do is hidden or explained on the Directory page, and the server
 refuses it anyway (`409`, with the reason) if someone calls the API directly.
+
+### Adding a user or group to several directories
+
+**Add user** and **Add group** offer **All directories** or one directory, Active Directory included.
+All directories means every connection that can take the new account. An Active Directory that a
+sync rule copies from a chosen Google Workspace gets the account in the same step, never twice.
+Read-only connections (Entra ID, LDAP) and disabled ones are listed greyed out with the reason.
+
+- Every chosen directory is checked first. If the account already exists in any of them, or one
+  cannot be reached, nothing is created anywhere.
+- The directories are then written one after another. If one fails after another succeeded, the
+  message says exactly where it was created and where it was not. What was created is not
+  removed automatically.
+- With more than one Google Workspace included, the account goes to the top-level org unit and no
+  groups are chosen; set those per directory afterwards.
+- Created directly in a sync destination (for example AD only), the account goes on that rule's
+  **ignore list** (Settings > Ignore list), so the next sync does not delete it for missing from
+  the source. Remove it from the list to let the sync manage it again.
+- Edits and deletes work directly in every writable directory. In a sync destination the message
+  says what the next sync may do: names and members of items that also exist in the source can be
+  set back, and an item deleted only in the destination comes back if the source still has it.
+- The server accepts only connections this person may create in (`POST /api/v2/directory/many/<users|groups>`
+  with `targets`), and each directory gets its own Activity entry.
 
 The first Google Workspace and Active Directory integrations are the ones from the original
 setup. They read their settings from `secrets.json.enc` (change them with

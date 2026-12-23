@@ -55,9 +55,10 @@ Help (How It Works) and Settings are still there, as the **?** and gear icons. T
 preview, Keep / Stop ignoring, the typed confirmation for deletions, temporary passwords
 shown once, and the email switch work as before, inside the sync dialog.
 
-Because Active Directory is the destination of the default sync rule, it is **read-only on
-the Directory page**: change Google Workspace and let the sync carry it over. (GWS2AD
-already worked this way; it is now enforced by the server too.)
+Active Directory can be changed directly on the Directory page, even though it is the
+destination of the default sync rule. Users, groups and OUs created only in AD are put on the
+rule's ignore list so the sync does not delete them. Changes to items that also exist in Google
+Workspace may be set back by the next sync, so change those in Google.
 
 ## For scripts that call the API
 

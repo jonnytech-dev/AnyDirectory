@@ -234,15 +234,43 @@
 
     // ------------------------------------------------------------------ dialogs
     function showErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; }
-    function dirOptions(sel, list, current) {
-        sel.innerHTML = list.map(i => `<option value="${i.id}">${esc(i.provider_name)}: ${esc(i.name)}</option>`).join('');
+    const pairedOf = (list) => list.map(i => (state.caps[i.id] || {}).paired).filter(Boolean);
+    function whyNot(i, paired) {
+        if (paired.includes(i.name)) return 'included through the sync rule';
+        if (!i.enabled) return 'disabled';
+        if (blockOf(i.id)) return 'follows a sync rule';
+        return 'view only';
+    }
+    // withAll (creating): "All directories" first when a create would reach more than one directory,
+    // then each directory that can be chosen, then the others greyed out with the reason
+    function dirOptions(sel, list, current, withAll) {
+        const paired = pairedOf(list);
+        const reach = new Set([...list.map(i => i.name), ...paired]).size;
+        const all = withAll && list.length && reach > 1 ? `<option value="all">All directories (${reach})</option>` : '';
+        const others = withAll ? state.integrations.filter(i => !list.includes(i))
+            .map(i => `<option disabled>${esc(i.provider_name)}: ${esc(i.name)} (${whyNot(i, paired)})</option>`).join('') : '';
+        sel.innerHTML = all + list.map(i => `<option value="${i.id}">${esc(i.provider_name)}: ${esc(i.name)}</option>`).join('') + others;
         if (current && list.some(i => String(i.id) === String(current))) sel.value = String(current);
+        else if (all) sel.value = 'all';
+        else if (list.length) sel.value = String(list[0].id);
+    }
+    // The connections a create goes to: every allowed one for "All directories", or the one chosen
+    const chosen = (sel, cap) => sel.value === 'all' ? targets(cap) : [byId(Number(sel.value))].filter(Boolean);
+    function allHint(list) {
+        const paired = pairedOf(list);
+        const skipped = state.integrations.filter(i => !list.includes(i) && !paired.includes(i.name));
+        let text = `Created in ${list.filter(i => !paired.includes(i.name)).map(i => i.name).join(', ')}`;
+        if (paired.length) text += `, and in ${paired.join(', ')} through the sync rule`;
+        text += '. Every directory is checked for duplicates before anything is created.';
+        if (skipped.length) text += ` Not included: ${skipped.map(i => `${i.name} (${whyNot(i, paired)})`).join(', ')}.`;
+        return text;
     }
     function pairedHint(id) {
         const it = byId(id); const paired = (state.caps[id] || {}).paired;
         if (!it) return '';
         if (it.provider === 'google_workspace' && paired) return `Created in ${paired} first, then in ${it.name}. If either fails, nothing is left behind.`;
         if (it.provider === 'google_workspace') return `Created in ${it.name} only. No sync rule copies it anywhere yet.`;
+        if ((state.caps[id] || {}).follows) return `Created in ${it.name} only. A sync rule writes to ${it.name}, so the new item goes on that rule's ignore list and the sync will not delete it.`;
         return `Created in ${it.name} only.`;
     }
 
@@ -260,7 +288,7 @@
             const it = byId(row.integration_id);
             $('uDir').innerHTML = `<option value="${it.id}">${esc(it.provider_name)}: ${esc(it.name)}</option>`;
         } else {
-            dirOptions($('uDir'), list, state.integration !== 'all' ? state.integration : null);
+            dirOptions($('uDir'), list, state.integration !== 'all' ? state.integration : null, true);
         }
         $('uEmail').value = editing ? row.email : '';
         $('uEmail').readOnly = editing;
@@ -271,13 +299,19 @@
         AD.openDialog('userDialog');
     }
 
+    // With "All directories", org units and groups are offered only when exactly one Google Workspace is included
+    function ouSource(sel, cap) {
+        const gws = chosen(sel, cap).filter(i => i.provider === 'google_workspace');
+        return gws.length === 1 ? gws[0].id : null;
+    }
     async function userDirChanged() {
-        const id = Number($('uDir').value);
+        const all = $('uDir').value === 'all';
+        const id = all ? ouSource($('uDir'), 'create_user') : Number($('uDir').value);
         const it = byId(id);
         const editing = userCtx && userCtx.mode === 'edit';
-        const isGws = it && it.provider === 'google_workspace';
+        const isGws = !!(it && it.provider === 'google_workspace');
         const paired = (state.caps[id] || {}).paired;
-        $('uDirHint').textContent = editing ? '' : pairedHint(id);
+        $('uDirHint').textContent = editing ? ((state.caps[id] || {}).follows || '') : all ? allHint(targets('create_user')) : pairedHint(id);
         $('uPwHint').textContent = editing
             ? (isGws && paired ? `Leave empty to keep the current password. A new one is set in ${it.name} and ${paired} together.` : 'Leave empty to keep the current password.')
             : 'At least 8 characters.';
@@ -301,7 +335,8 @@
     async function submitUser(ev) {
         ev.preventDefault();
         showErr('uErr');
-        const id = Number($('uDir').value);
+        const all = $('uDir').value === 'all';
+        const id = all ? ouSource($('uDir'), 'create_user') : Number($('uDir').value);
         const it = byId(id);
         const pw = $('uPw').value, pw2 = $('uPw2').value;
         const editing = userCtx.mode === 'edit';
@@ -311,7 +346,7 @@
         if (pw && pw.length < 8) return showErr('uErr', 'Use at least 8 characters for the password.');
         const body = { firstName: $('uFirst').value.trim(), lastName: $('uLast').value.trim() };
         if (pw) { body.password = pw; body.confirmPassword = pw2; }
-        if (it.provider === 'google_workspace') {
+        if (it && it.provider === 'google_workspace') {
             body.orgUnitPath = $('uOu').value || '/';
             body.groups = [...$('uGroups').querySelectorAll('input:checked')].map(c => c.value);
         }
@@ -319,9 +354,10 @@
         try {
             let res;
             if (editing) res = await api('PUT', `/api/v2/directory/${id}/users/${encodeURIComponent(userCtx.row.id)}`, body);
+            else if (all) res = await api('POST', '/api/v2/directory/many/users', { ...body, email, targets: targets('create_user').map(i => i.id) });
             else res = await api('POST', `/api/v2/directory/${id}/users`, { ...body, email });
             AD.closeDialog('userDialog');
-            toast(res.message || 'Saved.');
+            if (res.partial) toast(res.message, 'error', 15000); else toast(res.message || 'Saved.');
             (res.warnings || []).forEach(w => toast(w, 'error', 9000));
             await Promise.all([loadCounts(), loadList()]);
         } catch (e) { showErr('uErr', e.message); } finally { btn.disabled = false; }
@@ -340,7 +376,7 @@
             $('gDir').disabled = true;
         } else {
             $('gDir').disabled = false;
-            dirOptions($('gDir'), targets('create_group'), state.integration !== 'all' ? state.integration : null);
+            dirOptions($('gDir'), targets('create_group'), state.integration !== 'all' ? state.integration : null, true);
         }
         $('gName').value = editing ? row.name : '';
         $('gEmail').value = editing ? row.email : '';
@@ -359,11 +395,13 @@
     }
     const memberRow = (email) => `<label><input type="checkbox" value="${esc(email)}" checked> ${esc(email)}</label>`;
     function groupDirChanged() {
-        const it = byId(Number($('gDir').value));
-        const isGws = it && it.provider === 'google_workspace';
+        const all = $('gDir').value === 'all';
+        const editing = !!(groupCtx && groupCtx.mode === 'edit');
+        const list = editing ? [byId(Number($('gDir').value))].filter(Boolean) : chosen($('gDir'), 'create_group');
+        const isGws = list.some(i => i.provider === 'google_workspace');
         $('gEmailWrap').hidden = !isGws;
-        $('gName').readOnly = !!(groupCtx && groupCtx.mode === 'edit' && !isGws);
-        $('gDirHint').textContent = groupCtx && groupCtx.mode === 'edit' ? '' : pairedHint(Number($('gDir').value));
+        $('gName').readOnly = editing && !isGws;
+        $('gDirHint').textContent = editing ? ((state.caps[Number($('gDir').value)] || {}).follows || '') : all ? allHint(targets('create_group')) : pairedHint(Number($('gDir').value));
     }
     const findPeople = AD.debounce(async () => {
         const q = $('gFind').value.trim();
@@ -385,12 +423,12 @@
     async function submitGroup(ev) {
         ev.preventDefault();
         showErr('gErr');
+        const all = $('gDir').value === 'all';
         const id = Number($('gDir').value);
-        const it = byId(id);
         const editing = groupCtx.mode === 'edit';
         const body = { name: $('gName').value.trim(), description: $('gDesc').value.trim() };
         if (!body.name) return showErr('gErr', 'A group name is required.');
-        if (!editing && it.provider === 'google_workspace') {
+        if (!editing && chosen($('gDir'), 'create_group').some(i => i.provider === 'google_workspace')) {
             body.email = $('gEmail').value.trim();
             if (!body.email) return showErr('gErr', 'Google groups need an email address.');
         }
@@ -399,9 +437,10 @@
         try {
             const res = editing
                 ? await api('PUT', `/api/v2/directory/${id}/groups/${encodeURIComponent(groupCtx.row.id)}`, body)
+                : all ? await api('POST', '/api/v2/directory/many/groups', { ...body, targets: targets('create_group').map(i => i.id) })
                 : await api('POST', `/api/v2/directory/${id}/groups`, body);
             AD.closeDialog('groupDialog');
-            toast(res.message || 'Saved.');
+            if (res.partial) toast(res.message, 'error', 15000); else toast(res.message || 'Saved.');
             (res.warnings || []).forEach(w => toast(w, 'error', 9000));
             await Promise.all([loadCounts(), loadList()]);
         } catch (e) { showErr('gErr', e.message); } finally { btn.disabled = false; }

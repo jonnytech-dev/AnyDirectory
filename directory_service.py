@@ -12,8 +12,9 @@ Google Workspace writes keep GWS2AD's behavior exactly:
   - Everything else changes Google; AD follows at the next sync.
 With no sync rule from that Google integration, only Google is changed.
 
-Active Directory writes are direct, and allowed only when the AD integration is
-NOT a sync destination (see integrations.write_block_reason).
+Active Directory writes are direct. When a sync rule writes to that AD, a new
+item is also put on the rule's ignore list so the sync does not delete it
+(see blueprints/api.py _destination_followup and integrations.keep_direct_create).
 
 Every function returns (http_status, body, audit_status, audit_details). The
 caller writes the audit entry, because it knows who is acting.

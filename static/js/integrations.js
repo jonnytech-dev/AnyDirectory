@@ -195,6 +195,7 @@
             <dt>Sync rules</dt><dd>${it.rules.length ? it.rules.map(rid => esc((state.rules.find(r => r.id === rid) || {}).name || `#${rid}`)).join(', ') : 'None'}</dd>
             <dt>Can do</dt><dd>${it.capability_labels.map(l => `<span class="badge" style="margin:0 .25rem .25rem 0">${esc(l)}</span>`).join('')}</dd></dl>`;
         if (it.write_block) html += `<div class="notice info" style="margin-bottom:1rem">${icon('info')}<p>${esc(it.write_block)}</p></div>`;
+        if (it.follows) html += `<div class="notice info" style="margin-bottom:1rem">${icon('info')}<p>${esc(it.follows)}</p></div>`;
         (type.notes || []).forEach(n => { html += `<div class="notice info" style="margin-bottom:.6rem">${icon('info')}<p>${esc(n)}</p></div>`; });
         html += `<h3 style="font-size:1.05rem;margin:1.2rem 0 .5rem">Permissions it needs</h3><ul class="info-list">${type.permissions.map(p => `<li>${esc(p)}</li>`).join('')}</ul>`;
         if (state.canManage) {

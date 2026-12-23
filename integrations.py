@@ -182,6 +182,7 @@ def public(row, include_config=False):
         'demo_data': mode.is_demo(),
         'rules': [r.id for r in rules_touching(view.id)],
         'write_block': write_block_reason(view),
+        'follows': follow_note(view),
     }
     if provider is not None and view.provider_type == 'active_directory' and not mode.is_demo():
         out['tls_verified'] = provider.tls_verified()
@@ -431,16 +432,50 @@ def sync_engine_for(rule):
 def write_block_reason(view):
     """
     Why the Directory page must not write to this integration directly, or None.
-    A sync destination follows its source: a manual change there would be
-    undone, or deleted, by the next sync. Change the source instead.
+    Only a disabled connection is closed. A sync destination can be changed
+    directly too (AnyDirectory is the one place to manage every directory);
+    see follow_note() and keep_direct_create() for how the sync is told.
     """
     if not view.enabled:
         return 'This connection is disabled.'
-    for rule in SyncRule.query.filter_by(destination_id=view.id, enabled=True).all():
-        src = rule.source
-        return (f'{view.name} follows {src.name if src else "another connection"} through the sync rule '
-                f'"{rule.name}". Make changes in the source; they reach this directory at the next sync.')
     return None
+
+
+def incoming_rules(view):
+    """Enabled sync rules that copy another connection into this one."""
+    return SyncRule.query.filter_by(destination_id=view.id, enabled=True).order_by(SyncRule.id).all()
+
+
+def follow_note(view):
+    """What a direct change here means for the sync that writes to it, or None if nothing writes to it."""
+    rules = incoming_rules(view)
+    if not rules:
+        return None
+    sources = ', '.join(r.source.name for r in rules if r.source) or 'another connection'
+    return (f'{view.name} also receives changes from {sources} through a sync rule. Anything you add only here is put on '
+            f'that rule\'s ignore list, so the sync leaves it alone. Edits to items that also exist in {sources} may be set '
+            f'back at the next sync, and deleting one that still exists there brings it back.')
+
+
+KEEP_TYPES = {'users': 'user', 'groups': 'group', 'ous': 'ou'}
+
+
+def keep_direct_create(view, kind, identifier, added_by):
+    """
+    After creating something directly in a sync destination: put it on the ignore list
+    of every rule writing to it, so the next sync does not delete it for being missing
+    from the source. Returns the names of the rules it was kept for.
+    """
+    from database import IgnoredSyncItem
+    if kind not in KEEP_TYPES or not identifier:
+        return []
+    ident = identifier.strip().lower() if kind == 'ous' else identifier.strip()
+    names = []
+    for rule in incoming_rules(view):
+        IgnoredSyncItem.add_ignored_item(KEEP_TYPES[kind], ident, reason=f'Created directly in {view.name}',
+                                         added_by=added_by, rule_id=rule.id)
+        names.append(rule.name)
+    return names
 
 
 def paired_destination(gws_view):
@@ -453,4 +488,4 @@ def paired_destination(gws_view):
 
 __all__ = ['IntegrationView', 'provider_for', 'public', 'create', 'update', 'remove', 'test_connection',
            'all_rules', 'get_rule', 'default_rule', 'validate_rule', 'rule_public', 'rule_runnable',
-           'sync_engine_for', 'write_block_reason', 'paired_destination', 'UnsupportedOperation']
+           'sync_engine_for', 'write_block_reason', 'follow_note', 'keep_direct_create', 'paired_destination', 'UnsupportedOperation']

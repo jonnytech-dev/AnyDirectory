@@ -8,7 +8,7 @@ throwaway copy (Demo mode, no network):
   * every API write needs the page's CSRF token
   * only the Owner, with a fresh 6-digit code, adds or changes integrations and rules
   * secrets are stored encrypted and never come back from the API
-  * a sync destination is read-only in Directory; read-only providers refuse writes
+  * a sync destination can be managed directly (new items go on the ignore list); read-only providers refuse writes
   * sync rules cannot loop or share a destination
   * the Activity log: permission, categories, details without secrets, CSV export
     that a spreadsheet cannot run as formulas
@@ -155,11 +155,41 @@ def a_read_only_provider_refuses_writes():
     assert status == 409
 
 
-def the_sync_destination_is_read_only_in_directory():
-    status, body = api('POST', '/api/v2/directory/2/users', {'email': 'new@example.com', 'first_name': 'N', 'last_name': 'U'})
-    assert status == 409 and 'sync' in body['error'].lower(), (status, body)
+def the_sync_destination_can_be_changed_directly_and_the_sync_keeps_it():
+    """AD is a sync destination by default, and can still be managed directly. What is made only in AD
+    goes on the rule's ignore list, so the next sync (Google to AD) does not delete it."""
+    from mock_connectors import get_mock_ad, get_mock_gws
+    from database import IgnoredSyncItem
+    ad, gws = get_mock_ad(), get_mock_gws()
     caps = H.GET('/api/v2/directory/2/capabilities').get_json()
-    assert caps.get('write_block'), caps
+    assert not caps.get('write_block') and caps.get('follows') and 'ignore list' in caps['follows'], caps
+    pw = 'Corr3ct-Horse-Battery'
+    status, body = api('POST', '/api/v2/directory/2/users', {'email': 'adonly@example.com', 'firstName': 'Ad', 'lastName': 'Only',
+                                                              'password': pw, 'confirmPassword': pw})
+    assert status == 200 and 'ignore list' in body['message'], (status, body)
+    assert ad.has_user('adonly@example.com') and not gws.get_user_security_info('adonly@example.com')
+    rule_id = in_app(lambda: SyncRule.query.order_by(SyncRule.id).first().id)
+    assert in_app(lambda: IgnoredSyncItem.is_ignored('user', 'adonly@example.com', rule_id))
+    status, body = api('POST', '/api/v2/directory/2/groups', {'name': 'AD Only Team', 'description': 'x'})
+    assert status == 200 and 'ignore list' in body['message'], body
+    assert in_app(lambda: IgnoredSyncItem.is_ignored('group', 'ADOnlyTeam', rule_id))
+    # a real sync from Google leaves both alone
+    status, body = api('POST', '/api/sync')
+    assert status == 200 and body.get('success'), body
+    assert ad.has_user('adonly@example.com') and 'ADOnlyTeam' in ad.groups
+    # edits and deletes work directly too, and say what the sync may do
+    status, body = api('PUT', '/api/v2/directory/2/users/adonly@example.com', {'firstName': 'Adele'})
+    assert status == 200 and 'next sync' in body['message'], body
+    status, body = api('DELETE', '/api/v2/directory/2/users/adonly@example.com', {})
+    assert status == 200 and not ad.has_user('adonly@example.com'), body
+    # a disabled connection stays closed
+    in_app(lambda: (setattr(db.session.get(Integration, 2), 'enabled', False), db.session.commit()))
+    try:
+        status, body = api('POST', '/api/v2/directory/2/users', {'email': 'no@example.com', 'firstName': 'N', 'lastName': 'O',
+                                                                  'password': pw, 'confirmPassword': pw})
+        assert status == 409 and 'disabled' in body['error'], body
+    finally:
+        in_app(lambda: (setattr(db.session.get(Integration, 2), 'enabled', True), db.session.commit()))
 
 
 def unknown_kinds_and_directories_are_refused():
@@ -170,6 +200,68 @@ def unknown_kinds_and_directories_are_refused():
     status, _ = api('PUT', '/api/v2/directory/1/users/../../etc', {})
     assert status in (400, 404, 409)
 
+
+
+def creating_in_several_directories_at_once():
+    """Add user / Add group with "All directories": checked everywhere first, then written to each."""
+    from mock_connectors import get_mock_ad, get_mock_gws
+    ad, gws = get_mock_ad(), get_mock_gws()
+    pw = 'Corr3ct-Horse-Battery'
+    user = {'email': 'multi@example.com', 'firstName': 'Multi', 'lastName': 'Place', 'password': pw, 'confirmPassword': pw}
+    # With the default rule on, choosing Google and the AD it copies to creates the account once in each
+    status, body = api('POST', '/api/v2/directory/many/users', dict(user, targets=[1, 2]))
+    assert status == 200 and not body.get('partial') and len(body['results']) == 1, body
+    assert 'example.com' in body['message'] and '(and ' in body['message'], body['message']   # names the AD it reached too
+    status, body = api('POST', '/api/v2/directory/many/users', dict(user, targets=[999]))
+    assert status == 409 and 'cannot have this added' in body['error'], (status, body)
+    assert ad.has_user('multi@example.com') and gws.get_user_security_info('multi@example.com')
+    assert pw not in json.dumps(body)
+
+    # With the rule off, both are direct choices
+    rule = in_app(lambda: SyncRule.query.order_by(SyncRule.id).first())
+    def set_rule(on):
+        def go():
+            r = db.session.get(SyncRule, rule.id); r.enabled = on; db.session.commit()
+        in_app(go)
+    set_rule(False)
+    try:
+        # already in one of them: nothing is created anywhere
+        status, body = api('POST', '/api/v2/directory/many/users', dict(user, targets=[1, 2]))
+        assert status == 409 and 'already exists' in body['error'] and 'Nothing was created' in body['error'], body
+        two = dict(user, email='two@example.com')
+        status, body = api('POST', '/api/v2/directory/many/users', dict(two, targets=[1, 2]))
+        assert status == 200 and len(body['results']) == 2 and all(r['ok'] for r in body['results']), body
+        assert ad.has_user('two@example.com') and gws.get_user_security_info('two@example.com')
+        # a group needs an email when Google is included
+        status, body = api('POST', '/api/v2/directory/many/groups', {'name': 'Both Places', 'targets': [1, 2]})
+        assert status == 400 and 'email' in body['error'], body
+        status, body = api('POST', '/api/v2/directory/many/groups', {'name': 'Both Places', 'email': 'both@example.com', 'targets': [1, 2]})
+        assert status == 200 and all(r['ok'] for r in body['results']), body
+        assert 'BothPlaces' in ad.groups and any(g['email'] == 'both@example.com' for g in gws.get_all_groups())
+        # one directory fails after the other succeeded: reported honestly, nothing claimed undone
+        saved = ad.create_user
+        ad.create_user = lambda *a, **k: (False, None, 'The password does not meet the domain policy.')
+        try:
+            status, body = api('POST', '/api/v2/directory/many/users', dict(user, email='half@example.com', targets=[1, 2]))
+        finally:
+            ad.create_user = saved
+        assert status == 200 and body['partial'] and 'NOT in' in body['message'] and 'not removed' in body['message'], body
+        assert gws.get_user_security_info('half@example.com') and not ad.has_user('half@example.com')
+        # each directory has its own audit entry
+        assert in_app(lambda: AuditLog.query.filter_by(action='create_user', target='user:two@example.com').count()) == 2
+        # bad requests
+        for bad in ({'targets': []}, {'targets': 'all'}, {'targets': [True]}, {'targets': list(range(60))}):
+            status, _ = api('POST', '/api/v2/directory/many/users', dict(user, email='x@example.com', **bad))
+            assert status in (400, 409), bad
+        status, _ = api('POST', '/api/v2/directory/many/ous', {'targets': [2]})
+        assert status == 404
+    finally:
+        set_rule(True)
+    # people without the permission are refused
+    H.sign_in('viewer')
+    status, _ = api('POST', '/api/v2/directory/many/users', dict(user, email='v@example.com', targets=[1]))
+    assert status == 403
+    H.sign_in('admin')
 
 def sync_rules_cannot_loop_or_share_a_destination():
     entra = in_app(lambda: Integration.query.filter_by(provider_type='entra_id').first())
@@ -486,8 +578,9 @@ steps = [
     ("Secrets are encrypted and never returned", secrets_are_encrypted_and_never_returned),
     ("Admins and staff cannot change integrations", admins_and_staff_cannot_change_integrations),
     ("A read-only provider refuses writes", a_read_only_provider_refuses_writes),
-    ("The sync destination is read-only in Directory", the_sync_destination_is_read_only_in_directory),
+    ("A sync destination can be changed directly; the sync keeps what was made there", the_sync_destination_can_be_changed_directly_and_the_sync_keeps_it),
     ("Unknown kinds and directories are refused", unknown_kinds_and_directories_are_refused),
+    ("A user or group can be created in several directories at once, honestly reported", creating_in_several_directories_at_once),
     ("Sync rules cannot loop or share a destination", sync_rules_cannot_loop_or_share_a_destination),
     ("A removal is blocked where it would break things", a_removal_that_would_break_a_rule_is_blocked),
     ("Turning off is free, turning on needs a code", turning_things_off_is_free_turning_them_on_needs_a_code),
