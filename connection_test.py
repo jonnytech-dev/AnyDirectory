@@ -3,7 +3,8 @@ connection_test.py
 ==================
 Checks the saved Google Workspace, Active Directory and email settings
 before the Owner switches the app from Demo to Live. Read-only: it signs in
-and reads one thing from each, and changes nothing.
+and reads one thing from each, and changes nothing. For Active Directory it
+also reads what the service account is allowed to do (ad_permissions.py).
 
 Each check returns (name, ok, message) with a plain-English message.
 """
@@ -22,13 +23,26 @@ def check_google():
 
 
 def check_ad():
+    return check_ad_all()[0]
+
+
+def check_ad_all():
+    """Sign-in, then what the service account may do (ad_permissions.py, read-only). One line per item."""
     try:
         from ad_connector import ADConnector
         ad = ADConnector()
         count = len(ad.get_all_users())
-        return ('Active Directory', True, f'Signed in over LDAPS and read {count} user(s) under the base DN.')
     except Exception as e:
-        return ('Active Directory', False, str(e))
+        return [('Active Directory', False, str(e))]
+    lines = [('Active Directory', True, f'Signed in over LDAPS and read {count} user(s) under the base DN.')]
+    try:
+        import ad_permissions
+        for label, status, detail in ad_permissions.check(ad):
+            # A missing right fails the check (Live would fail at the first create); "could not check" does not
+            lines.append((f'AD permission: {label}', status != 'missing', ('Not checked: ' if status == 'unknown' else '') + detail))
+    except Exception as e:
+        lines.append(('AD permissions', True, f'Not checked: {str(e)[:200]}'))
+    return lines
 
 
 def check_email():
@@ -56,4 +70,4 @@ def _hint_google(text):
 
 def run_all():
     """All three checks. Email is included so a bad password is caught before the first real sync."""
-    return [check_google(), check_ad(), check_email()]
+    return [check_google(), *check_ad_all(), check_email()]

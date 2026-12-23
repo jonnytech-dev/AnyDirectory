@@ -51,7 +51,7 @@
             <form method="POST" action="{{ url_for('settings_connection_test') }}" class="mode-row">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <div><strong>Check the saved settings</strong>
-                    <p class="field-hint">Signs in to Google Workspace, Active Directory and email and reads one item. It changes nothing.</p></div>
+                    <p class="field-hint">Signs in to Google Workspace, Active Directory and email, reads one item, and checks what the AD service account is allowed to do. It changes nothing.</p></div>
                 <button type="submit" class="btn">Run connection check</button>
             </form>
         {% endif %}

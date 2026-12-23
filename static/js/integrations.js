@@ -124,8 +124,27 @@
         btn.innerHTML = '<span class="loading"></span> Testing…';
         try {
             const r = await api('POST', `/api/v2/integrations/${id}/test`);
-            toast(`${it.name}: ${r.message}`, r.ok ? 'success' : 'error', r.ok ? 4500 : 10000);
+            const steps = r.steps || [];
+            const flagged = steps.filter(s => !s.ok || s.detail.startsWith('Not checked'));
+            if (steps.length > 1 && flagged.length) showTestResult(it, r);
+            else toast(`${it.name}: ${r.message}`, r.ok ? 'success' : 'error', r.ok ? 4500 : 10000);
         } catch (e) { toast(e.message, 'error'); } finally { btn.disabled = false; btn.innerHTML = old; await loadAll(); }
+    }
+
+    // Each check on its own line: a tick, a cross, or "not checked"
+    function showTestResult(it, r) {
+        const line = (s) => {
+            const unknown = s.ok && s.detail.startsWith('Not checked');
+            const cls = !s.ok ? 'bad' : unknown ? 'unknown' : 'good';
+            const mark = !s.ok ? '✖' : unknown ? '?' : '✔';
+            return `<li class="check-${cls}"><span class="check-mark" aria-hidden="true">${mark}</span><div><strong>${esc(s.label)}</strong>`
+                + `<span class="sr-only">${!s.ok ? ' (missing)' : unknown ? ' (not checked)' : ' (ok)'}</span><p>${esc(s.detail)}</p></div></li>`;
+        };
+        const missing = r.steps.some(s => !s.ok);
+        const body = `<p>${esc(r.message)}</p><ul class="check-list">${r.steps.map(line).join('')}</ul>`
+            + (missing ? '<p class="field-hint">Grant the missing rights in Active Directory (see docs/going-live.md, section 3.3), then test again. '
+                + 'This check only reads; it changed nothing.</p>' : '<p class="field-hint">This check only reads; it changed nothing.</p>');
+        AD.confirm({ title: `${it.name}: connection test`, body, confirm: 'Close', noCancel: true });
     }
 
     async function withCode(title, bodyHtml, fn, confirmLabel, danger, typeToConfirm) {

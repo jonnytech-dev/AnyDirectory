@@ -612,6 +612,17 @@ dialog.dlg::backdrop { background: rgba(5, 7, 8, .66); }
 .danger-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .6rem; }
 .danger-actions .form-group { margin-bottom: 0; }
 
+/* Connection test results, one line per check */
+.check-list { list-style: none; margin: .8rem 0; padding: 0; display: grid; gap: .55rem; }
+.check-list li { display: flex; gap: .65rem; align-items: flex-start; padding: .6rem .75rem; border-radius: var(--radius-sm);
+                 border: 1px solid var(--border); background: var(--surface-2); }
+.check-list p { margin: .15rem 0 0; color: var(--fg-2); font-size: .9rem; }
+.check-mark { font-weight: 700; width: 1.1rem; text-align: center; flex: none; }
+.check-good .check-mark { color: var(--ok); }
+.check-bad { border-color: rgba(229,96,90,.45); }
+.check-bad .check-mark { color: var(--bad, #E5605A); }
+.check-unknown .check-mark { color: var(--off); }
+
 /* Demo / Live panel at the top of the Integrations page */
 .mode-panel { margin-bottom: 1.1rem; border-left: 3px solid var(--off); }
 .mode-panel.is-live { border-left-color: var(--ok); }

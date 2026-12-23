@@ -161,7 +161,8 @@
     });
 
     /* A confirmation dialog built on demand.
-       opts: {title, body (HTML, already escaped), confirm, danger, typeToConfirm, code (ask for a 6-digit code), codeHint}
+       opts: {title, body (HTML, already escaped), confirm, danger, typeToConfirm, code (ask for a 6-digit code), codeHint,
+              noCancel (an information box with one button)}
        Resolves to {code} or null when cancelled. */
     function confirmBox(opts) {
         return new Promise((resolve) => {
@@ -177,7 +178,7 @@
             d.innerHTML = `<form method="dialog" class="dlg-inner">
                 <div class="dlg-head"><h2>${esc(opts.title || 'Are you sure?')}</h2><button type="button" class="btn btn-icon" data-close aria-label="Close">${icon('x')}</button></div>
                 <div class="dlg-body">${opts.body || ''}${typeField}${codeField}<p class="field-error" id="cf-err" hidden></p></div>
-                <div class="dlg-foot"><button type="button" class="btn" data-close>Cancel</button>
+                <div class="dlg-foot">${opts.noCancel ? '' : '<button type="button" class="btn" data-close>Cancel</button>'}
                 <button type="submit" class="btn ${opts.danger ? 'btn-danger' : 'btn-primary'}" id="cf-ok">${esc(opts.confirm || 'Confirm')}</button></div></form>`;
             document.body.appendChild(d);
             const ok = d.querySelector('#cf-ok');

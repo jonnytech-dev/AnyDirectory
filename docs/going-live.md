@@ -130,6 +130,13 @@ Two settings that are easy to get wrong:
 
 The account needs nothing anywhere else in the domain.
 
+**Check it from the app.** **Test connection** on the Active Directory card (and **Run connection check** in the
+Connection mode panel) reads what the service account is allowed to do and lists each item with a tick or a cross:
+creating users, groups and OUs; editing users; enabling new accounts and forcing a password change; setting
+passwords; deleting; and changing group members. A cross names the exact right to grant. The check only reads.
+Items it cannot check (for example, no group exists yet) show as "not checked", never as missing. A missing right
+also stops **Go Live**, because the first create or sync would fail.
+
 ### 3.4 LDAPS (port 636)
 
 The app connects with **LDAPS only**. AD refuses to set a password over unencrypted LDAP, and the app never falls back to it.

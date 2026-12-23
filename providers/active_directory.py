@@ -101,11 +101,24 @@ class ActiveDirectoryProvider(DirectoryProvider):
         try:
             conn = self.connector()
             users = conn.get_all_users()
-            return ConnectionResult(True, f'Signed in over LDAPS and read {len(users)} user(s).',
-                                    [('Active Directory', True, f'{len(users)} user(s) under the base DN')])
         except Exception as e:
             from ad_connector import friendly_ad_error
             return ConnectionResult(False, friendly_ad_error(e)[:300], [('Active Directory', False, friendly_ad_error(e)[:300])])
+        checks = [('Active Directory', True, f'Signed in over LDAPS and read {len(users)} user(s) under the base DN.')]
+        message = f'Signed in over LDAPS and read {len(users)} user(s).'
+        if getattr(conn, 'conn', None) is None or self.demo:
+            checks.append(('Permissions', True, 'Skipped in Demo mode (sample data).'))
+            return ConnectionResult(True, message, checks)
+        # What the service account may do, read-only (ad_permissions.py)
+        import ad_permissions
+        try:
+            perms = ad_permissions.check(conn)
+        except Exception as e:
+            perms = [('Permissions', 'unknown', f'Could not be checked: {str(e)[:200]}')]
+        checks += [(label, status != 'missing', ('Not checked: ' if status == 'unknown' else '') + detail)
+                   for label, status, detail in perms]
+        # Signed in is still a working connection; missing rights are reported, not hidden
+        return ConnectionResult(True, f'{message} {ad_permissions.summary(perms)}'[:300], checks)
 
     def _groups_raw(self):
         try:
