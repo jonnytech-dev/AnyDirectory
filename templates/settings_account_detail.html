@@ -1,36 +1,37 @@
 {% extends "settings_base.html" %}
-{% from "_macros.html" import perm_checklist, code_field, avatar, tags with context %}
+{% from "_macros.html" import perm_checklist, code_field, avatar with context %}
 
 {% block settings_body %}
 <p class="back-link"><a href="{{ url_for('settings_accounts') }}">&larr; All accounts</a></p>
 
-<div class="detail-head">
-    {{ avatar(target) }}
-    <div>
-        <h2 class="detail-name">{{ target.display }}</h2>
-        <div class="account-card-user">@{{ target.username }}</div>
-        <div class="account-card-tags">{{ tags(target) }}</div>
-    </div>
-</div>
-
 <div class="settings-narrow">
-    <div class="card">
-        <h2 class="card-title">Details</h2>
-        <div class="form-group"><label class="form-label">Email</label><div class="info-value">{{ target.email or 'Not set' }}</div></div>
-        <div class="form-group"><label class="form-label">Status</label><div class="info-value">{{ 'Active' if target.is_active else 'Deactivated (cannot sign in)' }}</div></div>
-        <div class="form-group"><label class="form-label">Two-step verification</label>
-            <div class="info-value">
-                {% if target.two_factor_enabled %}
-                    On{% if target.twofa_enrolled_at %}, set up {{ target.twofa_enrolled_at.strftime('%B %d, %Y') }}{% endif %}. Recovery codes left: {{ recovery_left }} of 10.
-                {% else %}
-                    Not set up yet. They must set it up before they can use anything.
-                {% endif %}
+    <div class="card detail-card">
+        <div class="detail-head">
+            {{ avatar(target) }}
+            <div class="cell-stack">
+                <h1 class="detail-name">{{ target.display }}</h1>
+                <span class="dim">@{{ target.username }}</span>
             </div>
         </div>
-        <div class="form-group"><label class="form-label">Created</label>
-            <div class="info-value">{{ target.created_at.strftime('%B %d, %Y') }}{% if target.created_by %} by {{ target.created_by }}{% endif %}</div></div>
-        <div class="form-group"><label class="form-label">Last sign-in</label>
-            <div class="info-value">{{ target.last_login.strftime('%B %d, %Y at %I:%M %p') if target.last_login else 'Never' }}</div></div>
+        <dl class="facts">
+            <div><dt>Role</dt><dd><span class="role-badge role-{{ target.role }}">{{ target.role_label }}</span></dd></div>
+            <div><dt>Two-step</dt><dd>{% if target.two_factor_enabled %}<span class="status s-ok">On</span>{% else %}<span class="status s-warn">Not set up</span>{% endif %}</dd></div>
+            <div><dt>Status</dt><dd>{% if not target.is_active %}<span class="status s-off">Deactivated</span>{% elif target.is_locked %}<span class="status s-bad">Locked</span>{% else %}<span class="status s-ok">Active</span>{% endif %}</dd></div>
+            <div><dt>Last sign-in</dt><dd>{{ target.last_login.strftime('%b %d, %Y') if target.last_login else 'Never' }}</dd></div>
+        </dl>
+    </div>
+
+    <div class="card">
+        <h2 class="card-title">Details</h2>
+        <dl class="kv detail-kv">
+            <dt>Email</dt><dd>{{ target.email or 'Not set' }}</dd>
+            <dt>Status</dt><dd>{{ 'Active' if target.is_active else 'Deactivated (cannot sign in)' }}{% if target.is_locked %}; locked after too many failed sign-ins{% endif %}</dd>
+            <dt>Two-step verification</dt>
+            <dd>{% if target.two_factor_enabled %}On{% if target.twofa_enrolled_at %}, set up {{ target.twofa_enrolled_at.strftime('%B %d, %Y') }}{% endif %}. Recovery codes left: {{ recovery_left }} of 10.
+                {% else %}Not set up yet. They must set it up before they can use anything.{% endif %}</dd>
+            <dt>Created</dt><dd>{{ target.created_at.strftime('%B %d, %Y') }}{% if target.created_by %} by {{ target.created_by }}{% endif %}</dd>
+            <dt>Last sign-in</dt><dd>{{ target.last_login.strftime('%B %d, %Y at %I:%M %p') if target.last_login else 'Never' }}</dd>
+        </dl>
     </div>
 
     <div class="card">
@@ -38,14 +39,16 @@
         {% if target.role == 'owner' %}
             <p class="settings-lead">The Owner can do everything, including managing every account and role. This account cannot be deleted, deactivated, or demoted.</p>
         {% else %}
-            <ul class="info-list">
-                <li>View users and groups</li>
-                {% for key in target_permission_list %}<li>{{ perm.SHORT_NAMES[key] }}</li>{% endfor %}
-                {% if target.role == 'admin' %}
-                    <li>Manage admin accounts: {{ 'Yes' if target.can_manage_admins else 'No' }}</li>
-                    <li>Manage staff accounts: {{ 'Yes' if target.can_manage_staff else 'No' }}</li>
-                {% endif %}
-            </ul>
+            <div class="perm-chips">
+                <span class="perm-chip">View users and groups</span>
+                {% for key in target_permission_list %}<span class="perm-chip">{{ perm.SHORT_NAMES[key] }}</span>{% endfor %}
+            </div>
+            {% if target.role == 'admin' %}
+            <dl class="kv detail-kv perm-admin">
+                <dt>Manage admin accounts</dt><dd>{{ 'Yes' if target.can_manage_admins else 'No' }}</dd>
+                <dt>Manage staff accounts</dt><dd>{{ 'Yes' if target.can_manage_staff else 'No' }}</dd>
+            </dl>
+            {% endif %}
             {% if target.role == 'named' %}<p class="field-hint">These come from the role "{{ target.role_label }}".</p>{% endif %}
         {% endif %}
     </div>
@@ -112,7 +115,7 @@
                 <label class="form-label" for="reset_confirm">Confirm new password</label>
                 <input type="password" id="reset_confirm" name="confirm_password" class="form-input" autocomplete="new-password" minlength="12" required>
             </div>
-            {{ code_field() }}
+            {{ code_field(id='code_password') }}
             <button type="submit" class="btn btn-secondary">Reset password</button>
         </form>
     </div>
@@ -125,7 +128,7 @@
         <form method="POST" action="{{ url_for('settings_account_unlock', account_id=target.id) }}" class="danger-row" autocomplete="off">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div><strong>Unlock account</strong><p class="field-hint">Locked after too many wrong passwords or codes. It unlocks by itself after 15 minutes, or you can end it now.</p></div>
-            <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-secondary">Unlock</button></div>
+            <div class="danger-actions">{{ code_field(id='code_unlock') }}<button type="submit" class="btn btn-secondary">Unlock</button></div>
         </form>
         {% endif %}
 
@@ -133,7 +136,7 @@
               data-confirm="Reset two-step verification for {{ target.username }}? They will set it up again at their next sign-in.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div><strong>Reset two-step verification</strong><p class="field-hint">For someone who lost their phone and recovery codes. Their current sign-in ends and they set it up again.</p></div>
-            <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-secondary">Reset two-step</button></div>
+            <div class="danger-actions">{{ code_field(id='code_reset2fa') }}<button type="submit" class="btn btn-secondary">Reset two-step</button></div>
         </form>
 
         <form method="POST" action="{{ url_for('settings_account_active', account_id=target.id) }}" class="danger-row" autocomplete="off">
@@ -141,14 +144,14 @@
             <input type="hidden" name="active" value="{{ '0' if target.is_active else '1' }}">
             <div><strong>{{ 'Deactivate account' if target.is_active else 'Reactivate account' }}</strong>
                 <p class="field-hint">{{ 'They can no longer sign in. You can turn it back on later.' if target.is_active else 'They will be able to sign in again.' }}</p></div>
-            <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-secondary">{{ 'Deactivate' if target.is_active else 'Reactivate' }}</button></div>
+            <div class="danger-actions">{{ code_field(id='code_active') }}<button type="submit" class="btn btn-secondary">{{ 'Deactivate' if target.is_active else 'Reactivate' }}</button></div>
         </form>
 
         <form method="POST" action="{{ url_for('settings_account_delete', account_id=target.id) }}" class="danger-row" autocomplete="off"
               data-confirm="Delete {{ target.username }} for good? This cannot be undone.">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <div><strong>Delete account</strong><p class="field-hint">Removes the account for good. Their past activity stays in the audit log.</p></div>
-            <div class="danger-actions">{{ code_field() }}<button type="submit" class="btn btn-danger">Delete</button></div>
+            <div class="danger-actions">{{ code_field(id='code_delete') }}<button type="submit" class="btn btn-danger">Delete</button></div>
         </form>
     </div>
     {% endif %}

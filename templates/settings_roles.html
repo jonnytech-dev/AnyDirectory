@@ -1,36 +1,56 @@
 {% extends "settings_base.html" %}
+{% from "_ad_mark.html" import icon %}
 
 {% block settings_body %}
-<div class="settings-toolbar">
-    <p class="settings-lead">A role is a named set of permissions, such as "Help Desk". Put new accounts in a role instead of picking permissions every time.</p>
-    <a href="{{ url_for('settings_role_new') }}" class="btn btn-primary">+ New role</a>
+<div class="section-head">
+    <h1 class="section-title">Roles</h1>
+    <a href="{{ url_for('settings_role_new') }}" class="btn btn-primary">{{ icon('plus', 'i i-sm') }} New role</a>
 </div>
 
-<div class="account-grid">
-    <div class="account-card static"><div class="account-card-main">
-        <div class="account-card-name">Owner</div>
-        <div class="account-card-tags"><span class="tag">Built in</span></div>
-        <div class="account-card-perms">Everything. One account, cannot be removed.</div>
-    </div></div>
-    <div class="account-card static"><div class="account-card-main">
-        <div class="account-card-name">Admin</div>
-        <div class="account-card-tags"><span class="tag">Built in</span></div>
-        <div class="account-card-perms">Everything in Directory and sync, plus connection tests. The Owner decides who can also manage accounts.</div>
-    </div></div>
-    <div class="account-card static"><div class="account-card-main">
-        <div class="account-card-name">Custom</div>
-        <div class="account-card-tags"><span class="tag">Built in</span></div>
-        <div class="account-card-perms">Permissions picked for one account at a time.</div>
-    </div></div>
-
-    {% for r in roles %}
-    <a class="account-card" href="{{ url_for('settings_role_edit', role_id=r.id) }}">
-        <div class="account-card-main">
-            <div class="account-card-name">{{ r.name }}</div>
-            <div class="account-card-tags"><span class="role-badge role-named">Role</span> <span class="tag">{{ r.member_count() }} account{{ '' if r.member_count() == 1 else 's' }}</span></div>
-            <div class="account-card-perms">{{ r.summary() }}            </div>
-        </div>
-    </a>
-    {% endfor %}
+<div class="card table-card">
+    <div class="table-wrap">
+        <table class="table stack list-table">
+            <thead><tr>
+                <th scope="col">Role</th>
+                <th scope="col">Type</th>
+                <th scope="col">Accounts</th>
+                <th scope="col">Permissions</th>
+                <th class="col-actions"><span class="sr-only">Edit</span></th>
+            </tr></thead>
+            <tbody>
+            {% for name, what in [
+                ('Owner', 'Everything. One account; it cannot be removed.'),
+                ('Admin', 'Everything in Directory and sync, plus connection tests. The Owner decides who can also manage accounts.'),
+                ('Custom', 'Permissions picked for one account at a time.'),
+            ] %}
+            <tr>
+                <td data-label="Role"><strong>{{ name }}</strong></td>
+                <td data-label="Type"><span class="tag">Built in</span></td>
+                <td data-label="Accounts" class="dim">–</td>
+                <td data-label="Permissions" class="muted">{{ what }}</td>
+                <td class="col-actions"></td>
+            </tr>
+            {% endfor %}
+            {% for r in roles %}
+            {% set n = r.member_count() %}
+            <tr class="row-link">
+                <td data-label="Role"><a href="{{ url_for('settings_role_edit', role_id=r.id) }}" class="acct-link">{{ r.name }}</a></td>
+                <td data-label="Type"><span class="role-badge role-named">Your role</span></td>
+                <td data-label="Accounts">{{ n }} account{{ '' if n == 1 else 's' }}</td>
+                <td data-label="Permissions">
+                    <span class="perm-chips">
+                        <span class="perm-chip">View users and groups</span>
+                        {% for key in r.permission_list() %}{% if perm.SHORT_NAMES.get(key) %}<span class="perm-chip">{{ perm.SHORT_NAMES[key] }}</span>{% endif %}{% endfor %}
+                    </span>
+                </td>
+                <td class="col-actions">{{ icon('chevron-right', 'i i-sm dim') }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
+{% if not roles %}
+<p class="form-hint">No roles of your own yet. A role is a named set of permissions, such as "Help Desk", that you can give to several accounts.</p>
+{% endif %}
 {% endblock %}

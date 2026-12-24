@@ -75,7 +75,7 @@ def role_info(name_or_id):
         return None if r is None else {'id': r.id, 'name': r.name, 'perms': r.permission_list()}
 
 def perms_of(name): return env.permissions.clean(H.row(name).assigned_permissions())
-def cards(page): return re.findall(r'class="account-card[^"]*"\s+href="/settings/accounts/(\d+)"', page)
+def cards(page): return re.findall(r'href="/settings/accounts/(\d+)" class="acct-link"', page)
 
 
 # ---------------------------------------------------------------- the steps
@@ -133,7 +133,7 @@ def accounts_tab_shows_a_card_for_everyone():
     page = H.html(H.GET('/settings/accounts'))
     assert len(cards(page)) == 4 and '@helper' in page and '@boss2' in page and 'Owner' in page
     detail = H.html(H.GET(f"/settings/accounts/{uid('helper')}"))
-    shown = re.search(r'Permissions</h2>.*?</ul>', detail, re.S).group(0)            # the Permissions card only
+    shown = re.search(r'Permissions</h2>.*?<div class="card">', detail, re.S).group(0)   # the Permissions card only
     assert 'Add users' in shown and 'Edit users' in shown and 'Delete users' not in shown and 'Run sync' not in shown
 
 def creating_an_account_checks_everything():
@@ -155,7 +155,7 @@ def creating_an_account_checks_everything():
     assert a.custom_permissions is not None and 'account_created' in H.audit_actions()
 
 def a_new_account_cannot_use_anything_until_two_step_is_set_up():
-    assert 'Two-step not set up yet' in H.html(H.GET('/settings/accounts'))           # the owner sees it on the card
+    assert 'Two-step verification is not set up yet">Not set up' in H.html(H.GET('/settings/accounts'))   # the owner sees it in the list
     H.logout(); H.passwords['nina'] = GOOD
     r = H.login_password('nina'); assert '/login/setup' in H.location(r)
     for p in ('/dashboard', '/settings/profile', '/api/users'): assert H.GET(p).status_code == 302, p

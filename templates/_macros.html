@@ -15,17 +15,17 @@
 </div>
 {% endmacro %}
 
-{% macro code_field(label='Your current 6-digit code', required=True) %}
+{% macro code_field(label='Your current 6-digit code', required=True, id='stepup_code') %}
 <div class="form-group">
-    <label class="form-label" for="stepup_code">{{ label }}</label>
-    <input type="text" id="stepup_code" name="code" class="form-input code-input-sm" inputmode="numeric"
+    <label class="form-label" for="{{ id }}">{{ label }}</label>
+    <input type="text" id="{{ id }}" name="code" class="form-input code-input-sm" inputmode="numeric"
            autocomplete="one-time-code" pattern="[0-9 ]*" maxlength="7" placeholder="000000" {% if required %}required{% endif %}>
 </div>
 {% endmacro %}
 
 {% macro avatar(account) %}
 {% set words = account.display.split() %}
-<span class="avatar {{ ['mint', 'blue', 'pink', 'lavender'][account.id % 4] }}">{{ ((words[0][0] if words else '?') ~ (words[1][0] if words|length > 1 else ''))|upper }}</span>
+<span class="avatar {{ ['mint', 'blue', 'pink', 'lavender'][account.id % 4] }}" aria-hidden="true">{{ ((words[0][0] ~ words[1][0]) if words|length > 1 else (words[0][:2] if words else '?'))|upper }}</span>
 {% endmacro %}
 
 {% macro tags(account) %}

@@ -1,27 +1,57 @@
 {% extends "settings_base.html" %}
-{% from "_macros.html" import avatar, tags with context %}
+{% from "_macros.html" import avatar with context %}
+{% from "_ad_mark.html" import icon %}
 
 {% block settings_body %}
-<div class="settings-toolbar">
-    <p class="settings-lead">Everyone you can see here. Click a card for their details.</p>
+<div class="section-head">
+    <h1 class="section-title">Accounts <span class="section-count">{{ accounts|length }}</span></h1>
     {% if caps.create_admin or caps.create_staff %}
-        <a href="{{ url_for('settings_account_new') }}" class="btn btn-primary">+ New account</a>
+        <a href="{{ url_for('settings_account_new') }}" class="btn btn-primary">{{ icon('plus', 'i i-sm') }} New account</a>
     {% endif %}
 </div>
 
 {% if accounts %}
-<div class="account-grid">
-    {% for a in accounts %}
-    <a class="account-card {% if not a.is_active %}is-inactive{% endif %}" href="{{ url_for('settings_account_detail', account_id=a.id) }}">
-        {{ avatar(a) }}
-        <div class="account-card-main">
-            <div class="account-card-name">{{ a.display }}</div>
-            <div class="account-card-user">@{{ a.username }}</div>
-            <div class="account-card-tags">{{ tags(a) }}</div>
-            <div class="account-card-perms">{{ perm.summary(a) }}</div>
-        </div>
-    </a>
-    {% endfor %}
+<div class="card table-card">
+    <div class="table-wrap">
+        <table class="table stack list-table">
+            <thead><tr>
+                <th scope="col">Account</th>
+                <th scope="col">Role</th>
+                <th scope="col">What they can do</th>
+                <th scope="col">Two-step</th>
+                <th scope="col">Status</th>
+                <th scope="col">Last sign-in</th>
+                <th class="col-actions"><span class="sr-only">Open</span></th>
+            </tr></thead>
+            <tbody>
+            {% for a in accounts %}
+            <tr class="row-link{% if not a.is_active %} is-inactive{% endif %}">
+                <td data-label="Account">
+                    <span class="cell-name">{{ avatar(a) }}
+                        <span class="cell-stack">
+                            <a href="{{ url_for('settings_account_detail', account_id=a.id) }}" class="acct-link">{{ a.display }}</a>
+                            <span class="dim">@{{ a.username }}</span>
+                        </span>
+                    </span>
+                </td>
+                <td data-label="Role" class="nowrap"><span class="role-badge role-{{ a.role }}">{{ a.role_label }}</span></td>
+                <td data-label="Can do" class="muted col-wide">{{ perm.summary(a) }}</td>
+                <td data-label="Two-step" class="nowrap">
+                    {% if a.two_factor_enabled %}<span class="status s-ok">On</span>
+                    {% else %}<span class="status s-warn" title="Two-step verification is not set up yet">Not set up</span>{% endif %}
+                </td>
+                <td data-label="Status" class="nowrap">
+                    {% if not a.is_active %}<span class="status s-off">Deactivated</span>
+                    {% elif a.is_locked %}<span class="status s-bad">Locked</span>
+                    {% else %}<span class="status s-ok">Active</span>{% endif %}
+                </td>
+                <td data-label="Last sign-in" class="muted nowrap">{{ a.last_login.strftime('%b %d, %Y') if a.last_login else 'Never' }}</td>
+                <td class="col-actions">{{ icon('chevron-right', 'i i-sm dim') }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
 </div>
 {% else %}
 <div class="card"><p class="settings-lead">There are no accounts to show.</p></div>

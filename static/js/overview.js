@@ -6,8 +6,10 @@
     const state = { kind: 'users', q: '', integration: 'all', integrations: [] };
     const PLACEHOLDER = { users: 'Search users…', groups: 'Search groups…', ous: 'Search organizational units…' };
 
-    function statusHtml(it) {
-        return `<span class="status ${AD.STATUS_CLASS[it.status] || 's-off'}">${esc(it.status_label)}</span>`;
+    const FILTER_FROM = 6;
+    function filterDirs() {
+        const q = ($('dirFilter').value || '').trim().toLowerCase();
+        $('providerRow').querySelectorAll('.dir-chip[data-find]').forEach(el => { el.hidden = !!q && !el.dataset.find.includes(q); });
     }
 
     async function loadIntegrations() {
@@ -15,13 +17,20 @@
         try {
             const data = await api('GET', '/api/v2/integrations');
             state.integrations = data.integrations;
-            row.innerHTML = data.integrations.map(it => `
-                <a class="provider-card" href="/directory?integration=${it.id}" title="${esc(it.provider_name)}: ${esc(it.name)}">
-                    <span class="pc-icon">${providerIcon(it.provider, 'i')}</span>
-                    <span class="pc-text"><span class="pc-name">${esc(it.provider_name)}</span>
-                        <span class="pc-sub">${esc(it.name)}</span>${statusHtml(it)}</span>
-                    <span class="chev">${icon('chevron-right')}</span>
-                </a>`).join('') || `<div class="empty"><strong>No directories connected</strong>Add one on the Integrations page.</div>`;
+            // One compact row per directory: icon, name, provider and a status dot. The list scrolls when it
+            // is long, and a filter box appears once there are more than FILTER_FROM directories.
+            const all = data.integrations;
+            $('dirCount').textContent = all.length;
+            row.innerHTML = all.map(it => {
+                const cls = AD.STATUS_CLASS[it.status] || 's-off';
+                return `<a class="dir-chip" href="/directory?integration=${it.id}" data-find="${esc((it.name + ' ' + it.provider_name).toLowerCase())}" title="${esc(it.provider_name)}: ${esc(it.name)} (${esc(it.status_label)})">
+                    <span class="dc-icon">${providerIcon(it.provider, 'i')}</span>
+                    <span class="dc-text"><span class="dc-name">${esc(it.name)}</span><span class="dc-sub">${esc(it.provider_name)}</span></span>
+                    <span class="dc-dot ${cls}" aria-hidden="true"></span><span class="sr-only">${esc(it.status_label)}</span>
+                </a>`;
+            }).join('') || `<div class="empty"><strong>No directories connected</strong>Add one on the Integrations page.</div>`;
+            $('dirFilterWrap').hidden = all.length <= FILTER_FROM;
+            filterDirs();
             const sel = $('dirProvider');
             const keep = sel.value;
             sel.innerHTML = '<option value="all">All providers</option>' + data.integrations.filter(i => i.enabled)
@@ -152,6 +161,7 @@
         if (add) add.hidden = state.kind !== 'users';
         loadDirectory();
     });
+    $('dirFilter').addEventListener('input', filterDirs);
     $('dirSearch').addEventListener('input', AD.debounce(() => { state.q = $('dirSearch').value.trim(); loadDirectory(); }, 250));
     $('dirProvider').addEventListener('change', () => { state.integration = $('dirProvider').value; loadDirectory(); });
     $('refreshBtn').addEventListener('click', async () => {

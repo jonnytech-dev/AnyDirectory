@@ -33,32 +33,37 @@
         </div>
     </div>
 
-    <section class="panel" aria-labelledby="connTitle" style="margin-bottom:1.1rem">
-        <div class="panel-head">
-            <h2 id="connTitle">Connected directories</h2>
-            <span class="vsep" aria-hidden="true"></span>
-            <div class="health-line" id="healthLine" aria-live="polite">
-                <span class="pill s-off">Checking sync…</span>
-            </div>
-            <span class="spacer"></span>
-            <a href="{{ url_for('pages.integrations') }}" class="btn">{{ icon('external') }} View all integrations</a>
-            {% if page_caps.manage_integrations %}
-            <a href="{{ url_for('pages.integrations') }}?add=1" class="btn btn-ghost">{{ icon('plus') }} Add integration</a>
-            {% endif %}
-        </div>
-        <div class="provider-row" id="providerRow">
-            <div class="provider-card"><div class="skeleton" style="width:70%"></div></div>
-            <div class="provider-card"><div class="skeleton" style="width:60%"></div></div>
-        </div>
-    </section>
+    <div class="ov-layout">
+        {# Left column: the connected directories, then the totals #}
+        <aside class="ov-left">
+            <section class="panel ov-dirs" aria-labelledby="connTitle">
+                <div class="ov-left-head">
+                    <h2 id="connTitle">Directories <span class="section-count" id="dirCount">–</span></h2>
+                    <span class="spacer"></span>
+                    {% if page_caps.manage_integrations %}
+                    <a href="{{ url_for('pages.integrations') }}?add=1" class="btn btn-icon btn-sm" aria-label="Add integration" title="Add integration">{{ icon('plus', 'i i-sm') }}</a>
+                    {% endif %}
+                    <a href="{{ url_for('pages.integrations') }}" class="btn btn-icon btn-sm" aria-label="View all integrations" title="View all integrations">{{ icon('external', 'i i-sm') }}</a>
+                </div>
+                <div class="health-line" id="healthLine" aria-live="polite">
+                    <span class="pill s-off">Checking sync…</span>
+                </div>
+                <label class="search ov-dir-filter" id="dirFilterWrap" hidden><span class="sr-only">Filter directories</span>{{ icon('search', 'i i-sm') }}<input class="form-input" type="search" id="dirFilter" placeholder="Filter directories…" autocomplete="off"></label>
+                <div class="dir-list" id="providerRow">
+                    <div class="dir-chip"><div class="skeleton" style="width:70%"></div></div>
+                    <div class="dir-chip"><div class="skeleton" style="width:60%"></div></div>
+                </div>
+            </section>
 
-    <section class="metrics" aria-label="Totals" style="margin-bottom:1.1rem">
-        <div class="metric">{{ icon('users') }}<div><div class="metric-label">Users</div><div class="metric-value" id="mUsers">–</div><div class="metric-note" id="mUsersNote"></div></div></div>
-        <div class="metric">{{ icon('users') }}<div><div class="metric-label">Groups</div><div class="metric-value" id="mGroups">–</div><div class="metric-note" id="mGroupsNote"></div></div></div>
-        <div class="metric">{{ icon('ou') }}<div><div class="metric-label">Organizational units</div><div class="metric-value" id="mOus">–</div><div class="metric-note" id="mOusNote"></div></div></div>
-    </section>
+            <section class="panel ov-totals" aria-label="Totals">
+                <div class="total">{{ icon('users') }}<div class="total-text"><span class="total-label">Users</span><span class="metric-note" id="mUsersNote"></span></div><span class="total-value" id="mUsers">–</span></div>
+                <div class="total">{{ icon('users') }}<div class="total-text"><span class="total-label">Groups</span><span class="metric-note" id="mGroupsNote"></span></div><span class="total-value" id="mGroups">–</span></div>
+                <div class="total">{{ icon('ou') }}<div class="total-text"><span class="total-label">Organizational units</span><span class="metric-note" id="mOusNote"></span></div><span class="total-value" id="mOus">–</span></div>
+            </section>
+        </aside>
 
-    <div class="ov-grid">
+        {# Main: the directory preview, then sync activity and pending changes side by side #}
+        <div class="ov-main">
         <section class="panel dir-preview" aria-labelledby="dirTitle">
             <div class="panel-head" style="margin-bottom:.6rem">
                 <h2 id="dirTitle">Directory</h2>
@@ -111,6 +116,7 @@
                 <button type="button" class="link-btn" id="reviewChanges" style="margin-top:.8rem">Review changes {{ icon('arrow-right', 'i i-sm') }}</button>
                 {% endif %}
             </section>
+        </div>
         </div>
     </div>
 </div>
