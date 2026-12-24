@@ -18,6 +18,11 @@ is checked too, without anyone remembering to write a test for it.
      accounts and protected groups) can be changed or deleted only by the Owner,
      on every route, and the check refuses when it cannot ask the directory.
   9. The domain controller's and the mail server's certificates are checked.
+ 10. Every refusal says what and why in the same words on every route (403), an
+     unknown group is a 404 and a directory that does not answer a 502. An alias or
+     ID is checked as the account it names, a Google group as the AD group it syncs
+     to (a rename too), an AD search that fails is never "not an admin", and the
+     sync leaves protected AD groups alone.
 
 No Google, AD or network. Run it from the project folder:
     python tests/test_security_sweep.py
@@ -377,9 +382,22 @@ def the_check_fails_closed():
     try:
         H.sign_in('helper')
         r = H.api('PUT', f'/api/v2/directory/1/users/{PLAIN_USER}', {'firstName': 'Dan'})
-        assert r.status_code == 403 and 'Nothing was changed' in r.get_json()['error'], (r.status_code, r.get_json())
+        assert r.status_code == 502, (r.status_code, r.get_json())
+        assert r.get_json()['error'] == (f'Nothing was changed: Google Workspace could not be asked whether {PLAIN_USER} '
+                                         'is an administrator (Google did not answer). Try again, or ask the Owner.'), r.get_json()
     finally:
         cls.get_user_security_info = original
+    ad_cls = mock_connectors.MockADConnector
+    ad_original = ad_cls.protected_user_reason
+    ad_cls.protected_user_reason = lambda self, email: (_ for _ in ()).throw(RuntimeError('the domain controller did not answer'))
+    try:
+        for url in (f'/api/v2/directory/1/users/{PLAIN_USER}', f'/api/users/{PLAIN_USER}'):
+            r = H.api('PUT', url, {'firstName': 'Dan'})
+            assert r.status_code == 502, (url, r.status_code, r.get_json())
+            assert r.get_json()['error'] == (f'Nothing was changed: Active Directory could not be asked whether {PLAIN_USER} is an '
+                                             'administrator account (the domain controller did not answer). Try again, or ask the Owner.')
+    finally:
+        ad_cls.protected_user_reason = ad_original
 
 
 def the_owner_can_still_change_an_administrator():
@@ -597,6 +615,173 @@ def an_edit_never_removes_memberships_it_did_not_mention():
     assert sorted(m.lower() for m in after) == sorted(m.lower() for m in members), (members, after)
 
 
+# ---------------------------------------------------------------- 10
+
+PERMS = ['create_user', 'edit_user', 'delete_user', 'create_group', 'edit_group', 'delete_group']
+OWNER_ONLY_USERS = 'Only the Owner can change or delete administrator accounts.'
+OWNER_ONLY_GROUPS = 'Only the Owner can change or delete protected groups and the groups that sync to them.'
+ADMIN_COUNT = 'is marked by Active Directory as protected (adminCount=1: it is, or was, inside an administrator group)'
+
+
+def every_refusal_says_why_in_the_same_words_on_every_route():
+    give_helper(PERMS)
+    H.sign_in('helper')
+    google = [H.api('PUT', f'/api/v2/directory/1/users/{ADMIN_USER}', {'firstName': 'M'}),
+              H.api('PUT', f'/api/users/{ADMIN_USER}', {'firstName': 'M'}),
+              H.api('DELETE', f'/api/v2/directory/1/users/{ADMIN_USER}', {}),
+              H.api('DELETE', f'/api/users/{ADMIN_USER}', {})]
+    assert [r.status_code for r in google] == [403] * 4, [r.status_code for r in google]
+    texts = {r.get_json()['error'] for r in google}
+    assert texts == {f'Nothing was changed: {ADMIN_USER} is a Google Workspace super admin. {OWNER_ONLY_USERS}'}, texts
+    r = H.api('PUT', f'/api/v2/directory/2/users/{ADMIN_USER}', {'firstName': 'M'})
+    assert r.status_code == 403, r.get_json()
+    assert r.get_json()['error'] == f'Nothing was changed: {ADMIN_USER} is in the Active Directory group Domain Admins. {OWNER_ONLY_USERS}'
+
+
+def an_alias_or_id_is_checked_as_the_account_it_names():
+    import mock_connectors
+    cls = mock_connectors.MockGWSConnector
+    original = cls.get_user_security_info
+
+    def info(self, ident):                     # an alias and an ID of an AD administrator who is no Google admin
+        if (ident or '').lower() in ('maria@example.com', '117000000000000000001'):
+            return dict(original(self, ADMIN_USER), isAdmin=False)
+        return original(self, ident)
+    cls.get_user_security_info = info
+    try:
+        H.sign_in('helper')
+        for ident in ('maria@example.com', '117000000000000000001'):
+            for method, url in (('DELETE', f'/api/users/{ident}'), ('DELETE', f'/api/v2/directory/1/users/{ident}'),
+                                ('PUT', f'/api/users/{ident}'), ('PUT', f'/api/v2/directory/1/users/{ident}')):
+                r = H.api(method, url, {'password': 'Attacker#Pass123'} if method == 'PUT' else {})
+                assert r.status_code == 403, (method, url, r.status_code, r.get_json())
+                assert r.get_json()['error'] == (f'Nothing was changed: {ident} (the account {ADMIN_USER}) is in the Active '
+                                                 f'Directory group Domain Admins. {OWNER_ONLY_USERS}'), r.get_json()
+    finally:
+        cls.get_user_security_info = original
+    assert mock_connectors.get_mock_gws()._user(ADMIN_USER), 'nothing was deleted'
+
+
+def a_group_that_syncs_to_a_protected_ad_group_is_refused():
+    import mock_connectors
+    ad = mock_connectors.get_mock_ad()
+    ad.groups['Staff']['protected'] = ADMIN_COUNT
+    try:
+        give_helper(PERMS)
+        H.sign_in('helper')
+        staff = 'staff@example.com'
+        why = (f'Nothing was changed: {staff} syncs to the Active Directory group Staff, which {ADMIN_COUNT}. {OWNER_ONLY_GROUPS}')
+        for method, url, body in (('PUT', f'/api/v2/directory/1/groups/{staff}', {'members': ['helper@example.com']}),
+                                  ('PUT', f'/api/groups/{staff}', {'description': 'x'}),
+                                  ('DELETE', f'/api/v2/directory/1/groups/{staff}', {}),
+                                  ('DELETE', f'/api/groups/{staff}', {})):
+            r = H.api(method, url, body)
+            assert r.status_code == 403, (method, url, r.status_code, r.get_json())
+            assert r.get_json()['error'] == why, r.get_json()
+        r = H.api('PUT', '/api/v2/directory/2/groups/Staff', {'description': 'x'})
+        assert r.status_code == 403 and r.get_json()['error'] == f'Nothing was changed: Staff {ADMIN_COUNT}. {OWNER_ONLY_GROUPS}', r.get_json()
+        # Renaming an ordinary group to an administrator group's name
+        for url in ('/api/v2/directory/1/groups/facilities@example.com', '/api/groups/facilities@example.com'):
+            r = H.api('PUT', url, {'name': 'Domain Admins'})
+            assert r.status_code == 403, (url, r.status_code, r.get_json())
+            assert r.get_json()['error'] == (
+                'Nothing was changed: renaming facilities@example.com to "Domain Admins" would make it sync to the Active '
+                'Directory group DomainAdmins, which is, or is named like, a built-in Active Directory administrator group. '
+                f'{OWNER_ONLY_GROUPS}'), r.get_json()
+        # An address that is not a group's main address cannot be checked: 404, and its new name alone is not enough
+        for url in ('/api/v2/directory/1/groups/staff-team@example.com', '/api/groups/staff-team@example.com'):
+            r = H.api('PUT', url, {'name': 'Harmless'})
+            assert r.status_code == 404, (url, r.status_code, r.get_json())
+            assert r.get_json()['error'] == ("Nothing was changed: staff-team@example.com is not the main address of a group here "
+                                             "(use the group's main email address, or refresh the page if the group is new)."), r.get_json()
+        # An ordinary group can still be changed by the same account
+        r = H.api('PUT', '/api/v2/directory/1/groups/volunteers@example.com', {'description': 'Volunteer team'})
+        assert r.status_code == 200, (r.status_code, r.get_json())
+        assert H.api('PUT', f'/api/v2/directory/1/groups/{staff}', {'members': []}).status_code == 403
+        H.sign_in('admin')
+        r = H.api('PUT', f'/api/v2/directory/1/groups/{staff}', {'description': 'All paid staff'})
+        assert r.status_code == 200, ('the Owner still can', r.status_code, r.get_json())
+    finally:
+        ad.groups['Staff'].pop('protected', None)
+
+
+def an_ad_search_that_fails_never_reads_as_not_an_admin():
+    from ad_connector import ADConnector
+
+    class Entry:
+        def __init__(self, attrs):
+            self.entry_attributes_as_dict = attrs
+
+    class Conn:
+        closed = False
+
+        def __init__(self, outcome, entries=()):
+            self.outcome, self.found, self.result, self.entries = outcome, list(entries), None, []
+
+        def search(self, base, flt, **kw):
+            self.result = {'description': self.outcome, 'message': ''}
+            self.entries = self.found if self.outcome == 'success' else []
+            return self.outcome == 'success'
+
+    ad = ADConnector.__new__(ADConnector)
+    ad.cfg = {'base_dn': 'OU=Missing,DC=corp,DC=example,DC=com'}
+    ad.ensure_alive = lambda: ad
+    for outcome, words in (('noSuchObject', 'the base DN OU=Missing,DC=corp,DC=example,DC=com was not found in Active Directory'),
+                           ('insufficientAccessRights', 'the service account is not allowed to search Active Directory'),
+                           ('busy', 'Active Directory did not answer the search (busy)')):
+        ad.conn = Conn(outcome)
+        for check in (ad.protected_user_reason, ad.is_protected_user, ad.protected_group_reason, ad.is_protected_group):
+            try:
+                answer = check('helpers')
+            except Exception as e:
+                assert words in str(e), (outcome, str(e))
+            else:
+                raise AssertionError(f'{check.__name__} answered {answer!r} although AD said {outcome}')
+    ad.conn = Conn('success')
+    assert ad.protected_user_reason('nobody@example.com') is None and ad.protected_group_reason('Helpers') is None
+    ad.conn = Conn('success', [Entry({'adminCount': [], 'memberOf': ['CN=Domain Admins,CN=Users,DC=corp,DC=example,DC=com']})])
+    assert ad.protected_user_reason('a@example.com') == 'is in the Active Directory group Domain Admins'
+    ad.conn = Conn('success', [Entry({'adminCount': [1], 'memberOf': ['CN=Helpers,OU=Groups,DC=corp,DC=example,DC=com']})])
+    assert ad.protected_user_reason('a@example.com').startswith('is marked by Active Directory as an administrator account')
+    ad.conn = Conn('success', [Entry({'adminCount': [1], 'isCriticalSystemObject': [], 'cn': ['Helpers']})])
+    assert ad.protected_group_reason('Helpers') == ADMIN_COUNT
+    ad.conn = Conn('success', [Entry({'adminCount': [], 'isCriticalSystemObject': [True], 'cn': ['Helpers']})])
+    assert ad.protected_group_reason('Helpers') == 'is a critical Active Directory system object'
+    assert ad.protected_group_reason('Enterprise Admins') == ADConnector.NAME_REASON
+
+
+def the_sync_leaves_protected_ad_groups_alone():
+    import mock_connectors
+    from sync_engine import SyncEngine
+    mock_connectors.reset_demo_data()
+    ad = mock_connectors.get_mock_ad()
+    ad.groups['Staff']['protected'] = ADMIN_COUNT              # as adminCount=1 would
+    ad._add_group('Domain Admins', 'Built in')                 # in AD only, so a sync would delete it
+    staff_before = list(ad.groups['Staff']['members'])
+    H.sign_in('admin')
+    p = H.api('GET', '/api/sync-preview').get_json()
+    assert 'error' not in p, p
+    found = {g['sam_name']: g for g in p['protected_groups']}
+    assert found.get('Staff', {}).get('detail') == f'The sync leaves it alone (members not changed): it {ADMIN_COUNT}.', p['protected_groups']
+    assert found.get('DomainAdmins', {}).get('detail') == ('The sync leaves it alone (not deleted): it is, or is named like, '
+                                                          'a built-in Active Directory administrator group.'), p['protected_groups']
+    assert not any(c['sam_name'] == 'Staff' for c in p['group_membership_changes']), p['group_membership_changes']
+    assert not any(g['sam_name'] == 'DomainAdmins' for g in p['groups_to_delete']), p['groups_to_delete']
+    r = H.api('POST', '/api/sync')
+    assert r.status_code == 200 and r.get_json()['success'], r.get_json()
+    assert ad.groups['Staff']['members'] == staff_before, 'members of a protected group are not changed'
+    assert 'DomainAdmins' in ad.groups, 'a protected group is not deleted'
+    assert ad.groups['Volunteers']['members'], 'an ordinary group is still synced'
+    with app.app_context():
+        engine = SyncEngine()
+        engine.sync()
+    lines = [l.split('] ', 1)[1] for l in engine.sync_log if "[SKIP] Group 'Staff'" in l or "[SKIP] Group 'DomainAdmins'" in l]
+    assert f"[SKIP] Group 'Staff' {ADMIN_COUNT}: the sync leaves it alone (members not changed). Change it in Active Directory itself." in lines, lines
+    assert any('(not deleted)' in l for l in lines), lines
+    ad.groups['Staff'].pop('protected', None)
+    mock_connectors.reset_demo_data()
+
+
 steps = [
     ('the route list is read from the app', the_route_list_is_read_from_the_app),
     ('signed out: every private route is refused', signed_out_every_private_route_is_refused),
@@ -625,5 +810,10 @@ steps = [
     ('wrong passwords sent at once are all counted', wrong_passwords_sent_at_once_are_all_counted),
     ('big requests are refused and nothing is cached', big_requests_are_refused_and_nothing_is_cached),
     ('an edit never removes memberships it did not mention', an_edit_never_removes_memberships_it_did_not_mention),
+    ('every refusal says why, in the same words on every route', every_refusal_says_why_in_the_same_words_on_every_route),
+    ('an alias or ID is checked as the account it names', an_alias_or_id_is_checked_as_the_account_it_names),
+    ('a group that syncs to a protected AD group is refused', a_group_that_syncs_to_a_protected_ad_group_is_refused),
+    ('an AD search that fails never reads as "not an admin"', an_ad_search_that_fails_never_reads_as_not_an_admin),
+    ('the sync leaves protected AD groups alone', the_sync_leaves_protected_ad_groups_alone),
 ]
 T.finish(T.run(steps), len(steps), env.tmp)

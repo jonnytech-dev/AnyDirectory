@@ -228,43 +228,89 @@ class ADConnector:
     @staticmethod
     def _cn(dn):
         first = str(dn or '').split(',', 1)[0]
-        return first.split('=', 1)[1].strip().lower() if '=' in first else ''
+        return first.split('=', 1)[1].strip() if '=' in first else ''
 
-    def is_protected_user(self, email):
+    @staticmethod
+    def _first(attrs, name):
+        value = attrs.get(name)
+        if isinstance(value, (list, tuple)):
+            value = value[0] if value else ''
+        return '' if value is None else str(value)
+
+    def _checked_search(self, flt, attributes):
         """
-        True for an administrator account: adminCount=1 (AD sets it on members of the
-        protected groups, nested ones included) or a direct member of a built-in admin
-        group. False if there is no such account. Raises if AD cannot be read, so a
-        caller fails closed.
+        Entries under the base DN, or an exception saying why AD did not answer (a base
+        DN that does not exist, a service account that may not read, a dropped link).
+        An unanswered search must never look like "no such account": the administrator
+        checks would then let a change through.
+        """
+        from ldap3 import SUBTREE
+        self.ensure_alive()
+        self.conn.search(self.cfg['base_dn'], flt, search_scope=SUBTREE, attributes=attributes)
+        result = getattr(self.conn, 'result', None) or {}
+        outcome = result.get('description')
+        if outcome != 'success':
+            if outcome == 'noSuchObject':
+                raise Exception(f"the base DN {self.cfg['base_dn']} was not found in Active Directory; check the base DN in the AD settings")
+            if outcome == 'insufficientAccessRights':
+                raise Exception('the service account is not allowed to search Active Directory')
+            detail = str(result.get('message') or '').strip()
+            raise Exception(f"Active Directory did not answer the search ({outcome or 'no answer'}{': ' + detail[:120] if detail else ''})")
+        return list(self.conn.entries)
+
+    # Why AD protects something, written to follow its name in a sentence
+    NAME_REASON = 'is, or is named like, a built-in Active Directory administrator group'
+
+    def protected_user_reason(self, email):
+        """
+        Why AD treats this account as an administrator ("is in the Active Directory
+        group Domain Admins"), or None: no such account under the base DN, or an
+        ordinary one. Raises if AD cannot be searched, so a caller fails closed.
         """
         safe = escape_filter_chars(email or '')
-        self.ensure_alive()
-        self.conn.search(self.cfg['base_dn'], f'(|(mail={safe})(userPrincipalName={safe}))',
-                         search_scope=SUBTREE, attributes=['adminCount', 'memberOf'])
-        for entry in self.conn.entries:
+        for entry in self._checked_search(f'(|(mail={safe})(userPrincipalName={safe}))', ['adminCount', 'memberOf']):
             attrs = entry.entry_attributes_as_dict
-            if str((attrs.get('adminCount') or [0])[0]) == '1':
-                return True
-            if any(self.is_protected_name(self._cn(g)) for g in attrs.get('memberOf') or []):
-                return True
-        return False
+            groups = [self._cn(g) for g in attrs.get('memberOf') or [] if self.is_protected_name(self._cn(g))]
+            if groups:
+                return f'is in the Active Directory group {groups[0]}'
+            if self._first(attrs, 'adminCount') == '1':
+                return ('is marked by Active Directory as an administrator account '
+                        '(adminCount=1: it is, or was, in an administrator group, perhaps through another group)')
+        return None
+
+    def is_protected_user(self, email):
+        """True for an administrator account (see protected_user_reason). Raises if AD cannot be read."""
+        return bool(self.protected_user_reason(email))
+
+    @classmethod
+    def _group_reason(cls, sam_name, attrs):
+        """Why AD protects a group, from its attributes, or None"""
+        if cls.is_protected_name(sam_name) or cls.is_protected_name(cls._first(attrs, 'cn')):
+            return cls.NAME_REASON
+        if cls._first(attrs, 'isCriticalSystemObject').upper() == 'TRUE':
+            return 'is a critical Active Directory system object'
+        if cls._first(attrs, 'adminCount') == '1':
+            return ('is marked by Active Directory as protected '
+                    '(adminCount=1: it is, or was, inside an administrator group)')
+        return None
+
+    def protected_group_reason(self, sam_name):
+        """Why AD protects this group (a built-in admin group, adminCount=1, a critical system object), or None. Raises if AD cannot be read."""
+        if self.is_protected_name(sam_name):
+            return self.NAME_REASON
+        for entry in self._checked_search(f'(sAMAccountName={escape_filter_chars(sam_name or "")})',
+                                          ['adminCount', 'isCriticalSystemObject', 'cn']):
+            why = self._group_reason(sam_name, entry.entry_attributes_as_dict)
+            if why:
+                return why
+        return None
 
     def is_protected_group(self, sam_name):
-        """True for a built-in admin group, a group AD protects (adminCount=1) or a critical system object."""
-        if self.is_protected_name(sam_name):
-            return True
-        self.ensure_alive()
-        self.conn.search(self.cfg['base_dn'], f'(sAMAccountName={escape_filter_chars(sam_name or "")})',
-                         search_scope=SUBTREE, attributes=['adminCount', 'isCriticalSystemObject', 'cn'])
-        for entry in self.conn.entries:
-            attrs = entry.entry_attributes_as_dict
-            if str((attrs.get('adminCount') or [0])[0]) == '1':
-                return True
-            if str((attrs.get('isCriticalSystemObject') or [''])[0]).upper() == 'TRUE':
-                return True
-            if self.is_protected_name((attrs.get('cn') or [''])[0]):
-                return True
-        return False
+        return bool(self.protected_group_reason(sam_name))
+
+    def protected_reason_of(self, group):
+        """For a group from get_all_groups: why a sync must leave it alone, or None"""
+        return group.get('protected') or (self.NAME_REASON if self.is_protected_name(group.get('samAccountName')) else None)
 
     def _escape_dn_value(self, value):
         """
@@ -488,16 +534,19 @@ class ADConnector:
             found = self._search_all(
                 self.cfg['base_dn'],
                 '(objectClass=group)',
-                ['sAMAccountName', 'description', 'mail', 'member']
+                ['sAMAccountName', 'description', 'mail', 'member', 'cn', 'adminCount', 'isCriticalSystemObject']
             )
 
             for entry in found:
+                sam = str(entry.sAMAccountName.value or '')
                 groups.append({
-                    'samAccountName': str(entry.sAMAccountName.value or ''),
+                    'samAccountName': sam,
                     'description': str(entry.description.value or '') if entry.description else '',
                     'email': str(entry.mail.value or '') if entry.mail else '',
                     'members': [str(m) for m in entry.member.values] if entry.member else [],
                     'dn': entry.entry_dn,
+                    # Why AD protects it, if it does: the sync leaves such a group alone
+                    'protected': self._group_reason(sam, entry.entry_attributes_as_dict) or '',
                 })
             
             return groups

@@ -56,7 +56,20 @@ Directory accounts AD protects (`adminCount=1`, members of Domain Admins, Admini
 groups) and those groups themselves can be changed or deleted only by the **Owner**, not by Admins or any role. A new
 password for a super admin would be the whole Google tenant, more power than any role is given. The server checks the
 account in the directory before every edit, password change and delete, on every route, and refuses if the directory
-cannot be asked. The password reset page refuses these accounts for the same reason. Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
+cannot be asked. An alias or user ID is checked as the account it names. A Google group is checked as the AD group the
+sync writes for it, so a group named like Domain Admins, or renamed to that, is the Owner's too. The password reset page
+refuses these accounts for the same reason.
+
+The error always says what and why, in the same words on every route:
+
+| Answer | Example |
+|---|---|
+| 403, protected | Nothing was changed: maria@example.com is in the Active Directory group Domain Admins. Only the Owner can change or delete administrator accounts. |
+| 404, unknown group | Nothing was changed: team@example.com is not the main address of a group here (use the group's main email address, or refresh the page if the group is new). |
+| 502, not checked | Nothing was changed: Active Directory could not be asked whether maria@example.com is an administrator account (the base DN ... was not found in Active Directory; check the base DN in the AD settings). Try again, or ask the Owner. |
+
+**The sync leaves protected AD groups alone**, for everyone: it never changes their members or description and never
+deletes them. The preview lists them under *Left alone: protected in ...* with the reason. Change them in AD itself. Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
 
 Everyone who can sign in can **view** the Overview and Directory. Buttons a person cannot use are hidden, and the server refuses the request
 anyway if someone calls the API directly. That is tested for every account type against every route.

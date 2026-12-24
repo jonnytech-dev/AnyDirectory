@@ -1600,20 +1600,35 @@ def _finish(user, action, target, result, rule=None):
     return jsonify(body), status
 
 
-def _refuse_admin_target(user, action, email, gws, ad):
-    """A refusal response if a non-Owner tries to change a directory administrator account, else None (fails closed)"""
+_PAIRED = object()     # "look up the AD paired with Google", done only when a non-Owner needs the check
+
+
+def _refuse_admin_target(user, action, email, gws, ad=_PAIRED, kind='users', data=None):
+    """
+    A refusal (403 protected, 404 unknown group, 502 not checked) if a non-Owner tries to
+    change or delete a directory administrator account, or a group that is (or syncs to)
+    a protected AD group, else None. Fails closed.
+    Same wording as the Directory page's API (directory_service.owner_only_refusal).
+    """
     if user.role == permissions.OWNER:
         return None
     try:
-        reason = ds.protected_target('users', email, gws=gws, ad=ad)
+        if ad is _PAIRED:
+            _gws, ad, _rule = _default_pair()
+        refusal = ds.owner_only_refusal(kind, email, gws=gws, ad=ad, cache=directory_cache, data=data)
     except Exception as e:
-        reason = f'The directory could not be asked whether {email} is an administrator account ({str(e)[:150]})'
-    if not reason:
+        refusal = (f'Nothing was changed: the directory could not be reached to check whether {email} is protected '
+                   f'({str(e).strip()[:160]}). Try again, or ask the Owner.'), 502
+    if not refusal:
         return None
-    text = f'{reason}. Only the Owner can change or delete administrator accounts. Nothing was changed.'
-    AuditLog.log_action(admin_username=user.username, action=action, target=f'user:{email}', status='failed',
-                        details={'refused': 'administrator account', 'error': text[:300]}, source=get_client_ip())
-    return jsonify({'error': text}), 403
+    text, status = refusal
+    target = f'{"group" if kind == "groups" else "user"}:{email}'
+    AuditLog.log_action(admin_username=user.username, action=action, target=target[:255], status='failed',
+                        details={'refused': _REFUSED[status], 'error': text[:300]}, source=get_client_ip())
+    return jsonify({'error': text}), status
+
+
+_REFUSED = {403: 'protected account or group', 404: 'unknown group', 502: 'could not be checked'}
 
 
 @app.route('/api/users', methods=['POST'])
@@ -1660,10 +1675,11 @@ def api_delete_user(email):
         gws = get_gws_connector()
     except Exception as e:
         return _finish(user, 'delete_user', f'user:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
-    refused = _refuse_admin_target(user, 'delete_user', email, gws, None)
+    refused = _refuse_admin_target(user, 'delete_user', email, gws)     # the sync removes the paired AD account too
     if refused:
         return refused
-    return _finish(user, 'delete_user', f'user:{email}', ds.gws_delete_user(gws, directory_cache, email), integrations.default_rule())
+    return _finish(user, 'delete_user', f'user:{email}', ds.gws_delete_user(gws, directory_cache, email),
+                   integrations.default_rule())
 
 @app.route('/api/org-units', methods=['GET'])
 @login_required
@@ -1775,6 +1791,9 @@ def api_update_group(email):
         gws = get_gws_connector()
     except Exception as e:
         return _finish(user, 'edit_group', f'group:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
+    refused = _refuse_admin_target(user, 'edit_group', email, gws, kind='groups', data=data)   # the sync carries it to AD
+    if refused:
+        return refused
     return _finish(user, 'edit_group', f'group:{email}', ds.gws_update_group(gws, directory_cache, email, data),
                    integrations.default_rule())
 
@@ -1788,6 +1807,9 @@ def api_delete_group(email):
         gws = get_gws_connector()
     except Exception as e:
         return _finish(user, 'delete_group', f'group:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
+    refused = _refuse_admin_target(user, 'delete_group', email, gws, kind='groups')
+    if refused:
+        return refused
     return _finish(user, 'delete_group', f'group:{email}', ds.gws_delete_group(gws, directory_cache, email),
                    integrations.default_rule())
 

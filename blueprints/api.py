@@ -532,11 +532,12 @@ def _write(integration_id, kind, object_id=None):
     data = json_body()
     target = f'{SINGULAR[kind]}:{object_id or data.get("email") or data.get("name") or ""}'[:255]
     if method in ('PUT', 'DELETE') and kind in ('users', 'groups') and user.role != permissions.OWNER:
-        refusal = protected_refusal(view, provider, kind, object_id)
+        refusal = protected_refusal(view, provider, kind, object_id, data)
         if refusal:
-            log(user.username, AUDIT[key], 'failed', {'refused': 'administrator account', 'error': refusal[:300]},
+            text, status = refusal
+            log(user.username, AUDIT[key], 'failed', {'refused': REFUSED[status], 'error': text[:300]},
                 target=target, integration_id=row.id)
-            return _err(refusal, 403)
+            return _err(text, status)
     try:
         result = _dispatch(view, provider, kind, method, object_id, data)
     except (ProviderError, UnsupportedOperation) as e:
@@ -552,27 +553,29 @@ def _write(integration_id, kind, object_id=None):
     return jsonify(body), status
 
 
-def protected_refusal(view, provider, kind, object_id):
+def protected_refusal(view, provider, kind, object_id, data=None):
     """
-    Text refusing a change to an administrator account or protected group (only the
-    Owner may), or None. Fails closed: if a directory cannot be asked, it refuses.
+    (error, status) refusing a change to an administrator account or protected group
+    (only the Owner may), or None. Fails closed: if a directory cannot be asked, it
+    refuses. Same wording as the older /api routes (directory_service.owner_only_refusal).
     """
     try:
         conn = provider.connector()
         if view.provider_type == 'google_workspace':
-            ad = None
-            if kind == 'users':               # a new password also goes to the paired AD account
-                dest, _rule = integrations.paired_destination(view)
-                ad = integrations.provider_for(dest).connector() if dest else None
-            reason = ds.protected_target(kind, object_id, gws=conn if kind == 'users' else None, ad=ad)
-        elif view.provider_type == 'active_directory':
-            reason = ds.protected_target(kind, object_id, ad=conn)
-        else:
-            return None
+            # A user's new password goes to the paired AD account, and the sync carries
+            # a group's members, description and removal to the AD group of that name
+            dest, _rule = integrations.paired_destination(view)
+            ad = integrations.provider_for(dest).connector() if dest else None
+            return ds.owner_only_refusal(kind, object_id, gws=conn, ad=ad, cache=provider.cache(), data=data)
+        if view.provider_type == 'active_directory':
+            return ds.owner_only_refusal(kind, object_id, ad=conn)
+        return None
     except Exception as e:
-        return ('Nothing was changed: the directory could not be asked whether this is an administrator account '
-                f'({str(e)[:150]}). Try again, or ask the Owner.')
-    return f'{reason}. Only the Owner can change or delete administrator accounts.' if reason else None
+        return (f'Nothing was changed: the directory could not be reached to check whether {object_id} is protected '
+                f'({str(e).strip()[:160]}). Try again, or ask the Owner.'), 502
+
+
+REFUSED = {403: 'protected account or group', 404: 'unknown group', 502: 'could not be checked'}
 
 
 def _destination_followup(view, provider, kind, method, data, body, details, username):

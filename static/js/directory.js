@@ -242,7 +242,8 @@
     }
 
     // ------------------------------------------------------------------ dialogs
-    function showErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; }
+    // The message sits under the form, so a long dialog scrolls to it: an error is never off screen
+    function showErr(id, msg) { const e = $(id); e.textContent = msg || ''; e.hidden = !msg; if (msg) e.scrollIntoView({ block: 'nearest' }); }
     const pairedOf = (list) => list.map(i => (state.caps[i.id] || {}).paired).filter(Boolean);
     function whyNot(i, paired) {
         if (paired.includes(i.name)) return 'included through the sync rule';

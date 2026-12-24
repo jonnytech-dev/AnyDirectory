@@ -91,32 +91,138 @@ def _str_list(value):
 # ---------------------------------------------------------------------------
 # Google Workspace (with its paired Active Directory, if a rule exists)
 # ---------------------------------------------------------------------------
-def protected_target(kind, ident, gws=None, ad=None):
+class CheckFailed(Exception):
+    """A directory could not say whether a user or group is protected, so the change is refused"""
+
+
+class UnknownGroup(CheckFailed):
+    """The group is not known by that address, so it cannot be checked (answered with 404, not 403)"""
+
+
+def _short(e):
+    return str(e).strip()[:160] or type(e).__name__
+
+
+def _ad_reason(ad, kind, name):
+    """Why the AD connector protects a user or group, or None (any AD connector, old or new)"""
+    why = getattr(ad, 'protected_user_reason' if kind == 'users' else 'protected_group_reason', None)
+    if why is not None:
+        return why(name)
+    check = getattr(ad, 'is_protected_user' if kind == 'users' else 'is_protected_group', None)
+    if check is not None and check(name):
+        return 'is an Active Directory administrator account' if kind == 'users' else 'is a protected Active Directory group'
+    return None
+
+
+def protected_target(kind, ident, gws=None, ad=None, group_name=None, new_group_name=None):
     """
-    Why this user or group is off limits to everyone but the Owner, or None.
-    Administrator accounts are: Google Workspace super admins and delegated admins,
-    and Active Directory accounts and groups AD itself protects (adminCount=1, the
-    built-in admin groups). Changing one of those would give more power than the
-    app's roles grant: a new password for a super admin is the whole tenant. The
-    password reset page refuses them for the same reason.
-    Raises if a directory cannot be asked, so the caller refuses (fails closed).
+    Why this user or group is off limits to everyone but the Owner, as a sentence
+    without its full stop, or None. Off limits are: Google Workspace super admins and
+    delegated admins, and Active Directory accounts and groups AD itself protects
+    (the built-in admin groups, adminCount=1, critical system objects). Changing one
+    of those would give more power than the app's roles grant: a new password for a
+    super admin is the whole tenant. The password reset page refuses them too.
+    A Google user may be named by an alias or its ID: AD is also asked about the main
+    address, because that is the account the change and the next sync reach.
+    A Google group is checked as the AD group the sync writes: the one its current
+    name maps to (group_name) and, for a rename, the one its new name maps to.
+    Raises CheckFailed if a directory cannot be asked, so the caller refuses.
     """
-    ident = (ident or '').strip()
+    ident = ident.strip() if isinstance(ident, str) else ''
     if not ident:
         return None
     if kind == 'users':
+        subject, names = ident, [ident]
         if gws is not None:
-            info = gws.get_user_security_info(ident)
-            if info and (info.get('isAdmin') or info.get('isDelegatedAdmin')):
-                return f'{ident} is a Google Workspace administrator'
-        check = getattr(ad, 'is_protected_user', None) if ad is not None else None
-        if check and check(ident):
-            return f'{ident} is an Active Directory administrator account'
-    elif kind == 'groups':
-        check = getattr(ad, 'is_protected_group', None) if ad is not None else None
-        if check and check(ident):
-            return f'{ident} is a protected Active Directory group'
+            try:
+                info = gws.get_user_security_info(ident)
+            except Exception as e:
+                raise CheckFailed(f'Google Workspace could not be asked whether {ident} is an administrator ({_short(e)})')
+            primary = (info or {}).get('email')
+            if isinstance(primary, str) and primary.strip() and primary.strip().lower() != ident.lower():
+                subject = f'{ident} (the account {primary.strip()})'
+                names.append(primary.strip())
+            if info and info.get('isAdmin'):
+                return f'{subject} is a Google Workspace super admin'
+            if info and info.get('isDelegatedAdmin'):
+                return f'{subject} has a Google Workspace admin role'
+        if ad is not None:
+            for name in names:
+                try:
+                    why = _ad_reason(ad, 'users', name)
+                except Exception as e:
+                    raise CheckFailed(f'Active Directory could not be asked whether {name} is an administrator account ({_short(e)})')
+                if why:
+                    return f'{subject} {why}'
+        return None
+    if kind == 'groups' and ad is not None:
+        if gws is None:                                   # an AD group, named by its sAMAccountName
+            try:
+                why = _ad_reason(ad, 'groups', ident)
+            except Exception as e:
+                raise CheckFailed(f'Active Directory could not be asked whether {ident} is a protected group ({_short(e)})')
+            return f'{ident} {why}' if why else None
+        seen = set()
+        for name, renaming in ((group_name, False), (new_group_name, True)):
+            if not isinstance(name, str) or not name.strip():
+                continue
+            sam = ad.sanitize_samaccountname(name.strip().replace(' ', ''))
+            if not sam or sam.lower() in seen:
+                continue
+            seen.add(sam.lower())
+            try:
+                why = _ad_reason(ad, 'groups', sam)
+            except Exception as e:
+                raise CheckFailed(f'Active Directory could not be asked whether {sam}, the group {ident} syncs to, '
+                                  f'is protected ({_short(e)})')
+            if why and renaming:
+                return f'renaming {ident} to "{name.strip()}" would make it sync to the Active Directory group {sam}, which {why}'
+            if why:
+                return f'{ident} syncs to the Active Directory group {sam}, which {why}'
     return None
+
+
+def owner_only_refusal(kind, ident, gws=None, ad=None, cache=None, data=None):
+    """
+    (error, status) for a non-Owner who tries to change or delete a protected user or
+    group, or None. Every route uses this, so the wording is the same everywhere:
+      403  it is protected: what, why, and that only the Owner can change it
+      404  a Google group not known by that address (it cannot be checked)
+      502  a directory did not answer the check, so nothing was changed
+    cache and data are for a Google group: its current name and a requested new name.
+    """
+    try:
+        names = (None, None)
+        if kind == 'groups' and gws is not None and ad is not None:
+            names = google_group_names(cache, ident, data)
+        why = protected_target(kind, ident, gws=gws, ad=ad, group_name=names[0], new_group_name=names[1])
+    except UnknownGroup as e:
+        return f'Nothing was changed: {e}.', 404
+    except CheckFailed as e:
+        return f'Nothing was changed: {e}. Try again, or ask the Owner.', 502
+    if not why:
+        return None
+    things = 'administrator accounts' if kind == 'users' else 'protected groups and the groups that sync to them'
+    return f'Nothing was changed: {why}. Only the Owner can change or delete {things}.', 403
+
+
+def google_group_names(cache, email, data=None):
+    """
+    A Google group's current name (from the read cache) and the new name a change asks
+    for, or None. The current name must be found: a group named by an alias or ID is
+    not in the cache, and is refused rather than checked by its new name alone.
+    """
+    low = email.strip().lower() if isinstance(email, str) else ''
+    try:
+        groups = cache.snapshot().get('groups', [])
+    except Exception as e:
+        raise CheckFailed(f'Google Workspace could not be asked about the group {email} ({_short(e)})')
+    names = [g.get('name') for g in groups if low and (g.get('email') or '').strip().lower() == low and g.get('name')]
+    if not names:
+        raise UnknownGroup(f"{email} is not the main address of a group here (use the group's main email address, "
+                           'or refresh the page if the group is new)')
+    wanted = (data or {}).get('name')
+    return names[0], (wanted.strip() if isinstance(wanted, str) and wanted.strip() else None)
 
 
 def gws_create_user(gws, ad, cache, data):

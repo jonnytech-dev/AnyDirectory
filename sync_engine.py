@@ -161,6 +161,24 @@ IT Department"""
     def _ou_name(dn):
         return dn.split(',', 1)[0].split('=', 1)[-1]
 
+    def _protected_why(self, ad_group):
+        """
+        Why AD protects this group (a built-in administrator group, adminCount=1, a
+        critical system object), or None. A sync never changes such a group's
+        description, members or existence: a Google group with the same name must not
+        become a way into Domain Admins. The Owner changes it in AD itself.
+        """
+        check = getattr(self.ad, 'protected_reason_of', None)
+        return check(ad_group) if check else None
+
+    def _log_protected(self, sam_name, why, what):
+        self.log(f"[SKIP] Group '{sam_name}' {why}: the sync leaves it alone ({what}). Change it in Active Directory itself.")
+
+    @staticmethod
+    def _note_protected(found, sam_name, why, what):
+        entry = found.setdefault(sam_name, {'name': sam_name, 'sam_name': sam_name, 'why': why, 'skipped': []})
+        entry['skipped'].append(what)
+
     def sync(self):
         """
         Execute full sync: GWS -> AD
@@ -230,7 +248,10 @@ IT Department"""
                     existing = ad_groups_by_sam[sam_name]
                     existing_desc = (existing.get('description') or '').strip()
                     gws_desc = (g.get('description') or '').strip()
-                    if existing_desc != gws_desc:
+                    protected = self._protected_why(existing)
+                    if existing_desc != gws_desc and protected:
+                        self._log_protected(sam_name, protected, 'description not changed')
+                    elif existing_desc != gws_desc:
                         success, error = self.ad.update_group(sam_name, {'description': gws_desc})
                         if success:
                             self.log(f"[UPDATE] Group '{sam_name}' description changed")
@@ -372,6 +393,11 @@ IT Department"""
                 
                 # Members to add (in GWS but not in AD)
                 to_add = gws_members - ad_members
+                protected = self._protected_why(ad_groups_by_sam[sam_name])
+                if protected:
+                    if to_add or ad_members - gws_members:
+                        self._log_protected(sam_name, protected, 'members not changed')
+                    continue
                 for member_email in to_add:
                     success, error = self.ad.add_group_member(sam_name, member_email)
                     if success:
@@ -419,7 +445,10 @@ IT Department"""
             for ad_group in ad_groups:
                 sam_name = ad_group['samAccountName']
                 if sam_name not in gws_group_sam_names:
-                    if not IgnoredSyncItem.is_ignored('group', sam_name, self.rule_id):
+                    protected = self._protected_why(ad_group)
+                    if protected:
+                        self._log_protected(sam_name, protected, 'not deleted')
+                    elif not IgnoredSyncItem.is_ignored('group', sam_name, self.rule_id):
                         success, error = self.ad.delete_group(sam_name)
                         if success:
                             self.log(f"[DELETE] Group: {sam_name}")
@@ -549,8 +578,10 @@ IT Department"""
             'group_membership_changes': [],
             'ous_to_create': [],
             'ous_to_delete': [],
-            'ignored_items': []
+            'ignored_items': [],
+            'protected_groups': []      # AD groups the sync leaves alone, with what it would have changed
         }
+        protected_found = {}
         
         try:
             # Pull fresh data
@@ -658,7 +689,10 @@ IT Department"""
                     ad_group = ad_groups_by_sam[sam_name]
                     ad_desc = (ad_group.get('description') or '').strip()
                     gws_desc = (g.get('description') or '').strip()
-                    if ad_desc != gws_desc:
+                    protected = self._protected_why(ad_group)
+                    if ad_desc != gws_desc and protected:
+                        self._note_protected(protected_found, sam_name, protected, 'description not changed')
+                    elif ad_desc != gws_desc:
                         preview['groups_to_update'].append({
                             'name': g['name'],
                             'email': g['email'],
@@ -675,7 +709,10 @@ IT Department"""
                         gws_group = g
                         break
                 
-                if gws_group is None:
+                protected = self._protected_why(ad_group)
+                if gws_group is None and protected:
+                    self._note_protected(protected_found, sam_name, protected, 'not deleted')
+                elif gws_group is None:
                     is_ignored = IgnoredSyncItem.is_ignored('group', sam_name, self.rule_id)
                     preview['groups_to_delete'].append({
                         'name': ad_group.get('name', sam_name),
@@ -712,7 +749,10 @@ IT Department"""
                 
                 to_add = sorted(gws_members - ad_members)
                 to_remove = sorted(ad_members - gws_members)
-                if to_add or to_remove:
+                protected = self._protected_why(ad_groups_by_sam[sam_name])
+                if (to_add or to_remove) and protected:
+                    self._note_protected(protected_found, sam_name, protected, 'members not changed')
+                elif to_add or to_remove:
                     preview['group_membership_changes'].append({
                         'name': g['name'],
                         'sam_name': sam_name,
@@ -764,6 +804,9 @@ IT Department"""
                 ous_to_create_by_dn.values(),
                 key=lambda ou: len(ou['dn'])
             )
+            for entry in protected_found.values():
+                entry['detail'] = f"The sync leaves it alone ({', '.join(entry.pop('skipped'))}): it {entry.pop('why')}."
+                preview['protected_groups'].append(entry)
             
             return preview
         
