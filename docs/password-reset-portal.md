@@ -29,7 +29,7 @@ With no logo the page shows the AnyDirectory mark. The same logo and name also a
 
 ## Who can use it
 
-Everyone except Google administrators (super admins and delegated admins). Those accounts must be reset by a person. Also refused, quietly: suspended accounts, accounts that do not exist in Google, and accounts that have no Active Directory account.
+Everyone except administrators: Google super admins and delegated admins, and Active Directory administrators (accounts AD marks as protected, or members of Domain Admins and the other built-in admin groups). Those accounts must be reset by a person. Also refused, quietly: suspended accounts, accounts that do not exist in Google, and accounts that have no Active Directory account.
 
 The page gives the **same answer** for every address, so it never reveals whether an account exists. The real reason is written to the audit log under the name `self-service`.
 
@@ -42,7 +42,7 @@ The page gives the **same answer** for every address, so it never reveals whethe
 | `RESET_TRUST_PROXY` | off | `true` if a reverse proxy in front sets `X-Forwarded-For`. Used for per-computer limits. Only turn on behind a proxy you control |
 | `RESET_SHOW_REASONS` | off | `true` shows a plain reason when a reset is refused (administrator account, locked account, account not found, not ready, too many requests, code could not be sent). Never shows error codes. Off by default because it tells anonymous visitors which accounts exist and which are administrators. The real reason is always in the audit log |
 
-It listens on the same interface as AnyDirectory (`GWS2AD_HOST`).
+It listens on the same interface as AnyDirectory (`ANYDIRECTORY_HOST`).
 
 ### HTTPS only
 
@@ -76,8 +76,9 @@ Open the reset port (8443 by default) in the Windows firewall for the network pe
 - Codes last 10 minutes, are used once, and 5 wrong tries burn the code. After the code is accepted the person has 10 minutes to choose a password.
 - At most 3 code requests per address and 10 per computer in an hour. A computer with 20 wrong codes is locked out for an hour.
 - Codes and tokens are stored only as keyed hashes. Neither codes nor passwords are logged.
-- Forms carry a one-off token, the cookie is `SameSite=Strict` with its own name (`gws2ad_reset`), pages send strict security headers and use no JavaScript.
-- The admin check is repeated at the last step, so someone promoted to admin mid-reset is stopped.
+- Forms carry a one-off token, the cookie is `SameSite=Strict` with its own name (`reset_session`), pages send strict security headers and use no JavaScript.
+- The admin check (Google and AD) is repeated at the last step, so someone promoted to admin mid-reset is stopped. If a directory cannot answer it then, the reset is refused.
+- Checks run one at a time per address and per computer, so many tries sent at once are all counted against the limits.
 
 ## Know this before you turn it on
 

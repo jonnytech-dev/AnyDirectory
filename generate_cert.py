@@ -35,6 +35,15 @@ APP_ROOT = paths.CERT_DIR   # cert.pem / key.pem live here (next to app.py unles
 APP_ROOT.mkdir(parents=True, exist_ok=True)
 
 _NAME = re.compile(r'^(\*\.)?([A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z]{2,63}$')
+_SHORT_NAME = re.compile(r'^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$')     # a one-word local name, like "nas"
+
+
+def _is_ip(text):
+    try:
+        ipaddress.ip_address(text)
+        return True
+    except ValueError:
+        return False
 
 
 def parse_hostnames(text, default):
@@ -46,8 +55,8 @@ def parse_hostnames(text, default):
     names = [n.strip().lower() for n in (text or '').replace(';', ',').replace(' ', ',').split(',') if n.strip()]
     names = names or [default]
     for n in names:
-        if not _NAME.match(n):
-            raise ValueError(f"'{n}' is not a valid host name (example: anydirectory.example.com)")
+        if not (_NAME.match(n) or _SHORT_NAME.match(n) or _is_ip(n)):
+            raise ValueError(f"'{n}' is not a valid host name or IP address (example: anydirectory.example.com)")
     return list(dict.fromkeys(names))
 
 
@@ -64,7 +73,8 @@ def generate_self_signed_cert(hostname, ip_addresses=None, days_valid=825):
         x509.NameAttribute(NameOID.COMMON_NAME, hostnames[0]),
     ])
 
-    san_entries = [x509.DNSName(n) for n in hostnames]
+    # A name that is an IP address goes in as an IP address, so browsers accept it
+    san_entries = [x509.IPAddress(ipaddress.ip_address(n)) if _is_ip(n) else x509.DNSName(n) for n in hostnames]
     if ip_addresses:
         for ip in ip_addresses:
             try:
@@ -72,15 +82,23 @@ def generate_self_signed_cert(hostname, ip_addresses=None, days_valid=825):
             except ValueError:
                 print(f"[WARNING] '{ip}' isn't a valid IP address, skipping")
 
+    now = datetime.datetime.now(datetime.timezone.utc)
     cert = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(issuer)
         .public_key(key.public_key())
         .serial_number(x509.random_serial_number())
-        .not_valid_before(datetime.datetime.utcnow())
-        .not_valid_after(datetime.datetime.utcnow() + datetime.timedelta(days=days_valid))
+        .not_valid_before(now - datetime.timedelta(minutes=5))
+        .not_valid_after(now + datetime.timedelta(days=days_valid))
         .add_extension(x509.SubjectAlternativeName(san_entries), critical=False)
+        # A web server certificate, not a certificate authority: macOS and iOS refuse
+        # one without these even after it is trusted
+        .add_extension(x509.BasicConstraints(ca=False, path_length=None), critical=True)
+        .add_extension(x509.ExtendedKeyUsage([x509.oid.ExtendedKeyUsageOID.SERVER_AUTH]), critical=False)
+        .add_extension(x509.KeyUsage(digital_signature=True, key_encipherment=True, content_commitment=False,
+                                     data_encipherment=False, key_agreement=False, key_cert_sign=False,
+                                     crl_sign=False, encipher_only=False, decipher_only=False), critical=True)
         .sign(key, hashes.SHA256())
     )
 

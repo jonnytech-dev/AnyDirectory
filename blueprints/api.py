@@ -58,6 +58,9 @@ def _list(view, kind):
     key = (view.id, kind, mode.get_mode())
     now = time.time()
     with _reads_lock:
+        if _reads.get('_generation') != integrations.generation():
+            _reads.clear()                           # something was written since: read again
+            _reads['_generation'] = integrations.generation()
         hit = _reads.get(key)
         if hit and hit[0] > now:
             return hit[1]
@@ -71,6 +74,7 @@ def _list(view, kind):
 def clear_reads():
     with _reads_lock:
         _reads.clear()
+    integrations.changed()
 
 
 class _CachedProvider:
@@ -527,6 +531,12 @@ def _write(integration_id, kind, object_id=None):
 
     data = json_body()
     target = f'{SINGULAR[kind]}:{object_id or data.get("email") or data.get("name") or ""}'[:255]
+    if method in ('PUT', 'DELETE') and kind in ('users', 'groups') and user.role != permissions.OWNER:
+        refusal = protected_refusal(view, provider, kind, object_id)
+        if refusal:
+            log(user.username, AUDIT[key], 'failed', {'refused': 'administrator account', 'error': refusal[:300]},
+                target=target, integration_id=row.id)
+            return _err(refusal, 403)
     try:
         result = _dispatch(view, provider, kind, method, object_id, data)
     except (ProviderError, UnsupportedOperation) as e:
@@ -540,6 +550,29 @@ def _write(integration_id, kind, object_id=None):
         log(user.username, AUDIT[key], audit_status, details, target=target, integration_id=row.id)
     clear_reads()
     return jsonify(body), status
+
+
+def protected_refusal(view, provider, kind, object_id):
+    """
+    Text refusing a change to an administrator account or protected group (only the
+    Owner may), or None. Fails closed: if a directory cannot be asked, it refuses.
+    """
+    try:
+        conn = provider.connector()
+        if view.provider_type == 'google_workspace':
+            ad = None
+            if kind == 'users':               # a new password also goes to the paired AD account
+                dest, _rule = integrations.paired_destination(view)
+                ad = integrations.provider_for(dest).connector() if dest else None
+            reason = ds.protected_target(kind, object_id, gws=conn if kind == 'users' else None, ad=ad)
+        elif view.provider_type == 'active_directory':
+            reason = ds.protected_target(kind, object_id, ad=conn)
+        else:
+            return None
+    except Exception as e:
+        return ('Nothing was changed: the directory could not be asked whether this is an administrator account '
+                f'({str(e)[:150]}). Try again, or ask the Owner.')
+    return f'{reason}. Only the Owner can change or delete administrator accounts.' if reason else None
 
 
 def _destination_followup(view, provider, kind, method, data, body, details, username):

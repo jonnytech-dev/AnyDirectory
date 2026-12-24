@@ -27,6 +27,15 @@ from providers import Cap, ProviderError, UnsupportedOperation
 EMAIL_MAX = 254
 
 
+
+def _by_lower(items):
+    """{lowercased: first spelling given}: email addresses compare without case, the original is what gets sent"""
+    out = {}
+    for item in items or []:
+        out.setdefault(str(item).strip().lower(), str(item).strip())
+    out.pop('', None)
+    return out
+
 def friendly_gws_error(error_str, what='', name=''):
     """Plain reason for a failed Google Workspace call. Keeps the raw text at the end so nothing is hidden."""
     low = error_str.lower()
@@ -82,6 +91,34 @@ def _str_list(value):
 # ---------------------------------------------------------------------------
 # Google Workspace (with its paired Active Directory, if a rule exists)
 # ---------------------------------------------------------------------------
+def protected_target(kind, ident, gws=None, ad=None):
+    """
+    Why this user or group is off limits to everyone but the Owner, or None.
+    Administrator accounts are: Google Workspace super admins and delegated admins,
+    and Active Directory accounts and groups AD itself protects (adminCount=1, the
+    built-in admin groups). Changing one of those would give more power than the
+    app's roles grant: a new password for a super admin is the whole tenant. The
+    password reset page refuses them for the same reason.
+    Raises if a directory cannot be asked, so the caller refuses (fails closed).
+    """
+    ident = (ident or '').strip()
+    if not ident:
+        return None
+    if kind == 'users':
+        if gws is not None:
+            info = gws.get_user_security_info(ident)
+            if info and (info.get('isAdmin') or info.get('isDelegatedAdmin')):
+                return f'{ident} is a Google Workspace administrator'
+        check = getattr(ad, 'is_protected_user', None) if ad is not None else None
+        if check and check(ident):
+            return f'{ident} is an Active Directory administrator account'
+    elif kind == 'groups':
+        check = getattr(ad, 'is_protected_group', None) if ad is not None else None
+        if check and check(ident):
+            return f'{ident} is a protected Active Directory group'
+    return None
+
+
 def gws_create_user(gws, ad, cache, data):
     email = _s(data, 'email')
     first_name = _s(data, 'firstName')
@@ -200,21 +237,23 @@ def gws_update_user(gws, ad, cache, email, data):
             elif not success:
                 warnings.append(f"Updated in GWS, but failed to update in AD: {error}")
 
-        # Group membership: Google only; AD follows at the next sync
-        new_groups = data.get('groups', [])
+        # Group membership: Google only; AD follows at the next sync.
+        # Left out of the request means "no change", never "remove from every group".
+        new_groups = data.get('groups')
         if new_groups is not None:
-            new_groups = _str_list(new_groups)
+            wanted = _by_lower(_str_list(new_groups))
             current_groups = gws.get_group_members_for_user(email) or []
+            have = _by_lower(current_groups)
             final_groups = set(current_groups)
-            for group_email in new_groups:
-                if group_email not in current_groups:
+            for low, group_email in wanted.items():
+                if low not in have:
                     try:
                         gws.add_group_member(group_email, email)
                         final_groups.add(group_email)
                     except Exception as e:
                         warnings.append(f"Could not add {email} to group {group_email}: {e}")
-            for group_email in current_groups:
-                if group_email not in new_groups:
+            for low, group_email in have.items():
+                if low not in wanted:
                     try:
                         gws.remove_group_member(group_email, email)
                         final_groups.discard(group_email)
@@ -283,17 +322,19 @@ def gws_update_group(gws, cache, email, data):
         new_members = data.get('members')
         if new_members is not None:
             new_members = _str_list(new_members)
+            wanted = _by_lower(new_members)               # emails match whatever their case
             current_members = cache.snapshot()['group_members_map'].get(email, [])
+            have = _by_lower(current_members)
             final_members = list(current_members)
-            for member_email in new_members:
-                if member_email not in current_members:
+            for low, member_email in wanted.items():
+                if low not in have:
                     try:
                         gws.add_group_member(email, member_email)
                         final_members.append(member_email)
                     except Exception as e:
                         warnings.append(f"Could not add {member_email} to this group: {e}")
-            for member_email in current_members:
-                if member_email not in new_members:
+            for low, member_email in have.items():
+                if low not in wanted:
                     try:
                         gws.remove_group_member(email, member_email)
                         final_members.remove(member_email)
@@ -369,12 +410,17 @@ def ad_update_group(ad, sam, data, current_members):
             return 400, {'error': friendly_ad_error(error)}, 'failed', {'error': error}
     members = data.get('members')
     if members is not None:
-        members = set(_str_list(members))
-        for m in members - set(current_members):
+        wanted = _by_lower(_str_list(members))            # emails match whatever their case
+        have = _by_lower(current_members)
+        for low, m in wanted.items():
+            if low in have:
+                continue
             ok, error = ad.add_group_member(sam, m)
             if not ok:
                 warnings.append(f'Could not add {m}: {error}')
-        for m in set(current_members) - members:
+        for low, m in have.items():
+            if low in wanted:
+                continue
             ok, error = ad.remove_group_member(sam, m)
             if not ok:
                 warnings.append(f'Could not remove {m}: {error}')
@@ -395,9 +441,11 @@ def _inside(dn, base):
 
 def ad_create_ou(ad, parent_dn, name):
     base = ad.cfg['base_dn']
-    name = (name or '').strip()
+    name = name.strip() if isinstance(name, str) else ''
     if not name or len(name) > 64:
         return 400, {'error': 'Give the OU a name of 1 to 64 characters.'}, None, None
+    if parent_dn is not None and not isinstance(parent_dn, str):
+        return 400, {'error': 'The parent OU must be a distinguished name (text).'}, None, None
     parent_dn = (parent_dn or base).strip()
     if parent_dn.lower() != base.lower() and not _inside(parent_dn, base):
         return 400, {'error': 'The parent OU must be inside the base DN.'}, None, None

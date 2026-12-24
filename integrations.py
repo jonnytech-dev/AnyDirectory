@@ -134,7 +134,43 @@ def legacy_gws_cache():
         return _caches['legacy-gws']
 
 
+_generation = [0]
+
+
+def changed():
+    """
+    Something was written (a directory change, a sync, the ignore list, settings).
+    Answers kept for a few seconds (the read cache, the sync health check) are
+    not reused after this.
+    """
+    with _caches_lock:
+        _generation[0] += 1
+
+
+def generation():
+    return _generation[0]
+
+
+def forget(integration_id):
+    """
+    Drops everything kept in memory for one integration: its Google directory copy
+    and its sign-in token. Called when its settings change or it is removed, so the
+    old settings are never used again, and a new integration that SQLite gives the
+    same id never sees the removed one's directory.
+    """
+    with _caches_lock:
+        for key in [k for k in _caches if k.startswith(f'gws-{integration_id}-')]:
+            _caches.pop(key, None)
+    try:
+        from providers.entra_id import _tokens, _tokens_lock
+        with _tokens_lock:
+            _tokens.pop(integration_id, None)
+    except ImportError:
+        pass
+
+
 def invalidate_caches(provisional=False):
+    changed()
     with _caches_lock:
         caches = list(_caches.values())
     for c in caches:
@@ -202,7 +238,7 @@ def legacy_summary(view):
                 'customer': GWS_CONFIG.get('customer') or ''}
     if view.provider_type == 'active_directory':
         return {'server': AD_CONFIG.get('server') or '', 'port': 636, 'base_dn': SECRETS.get('ad_base_dn') or '',
-                'bind_dn': AD_CONFIG.get('bind_dn') or '', 'tls_validate': bool(SECRETS.get('ad_tls_validate')),
+                'bind_dn': AD_CONFIG.get('bind_dn') or '', 'tls_validate': bool(AD_CONFIG.get('tls_validate') or AD_CONFIG.get('tls_ca_file')),
                 'tls_ca_file': SECRETS.get('ad_tls_ca_file') or ''}
     return {}
 
@@ -250,7 +286,7 @@ def create(provider_type, name, form, actor):
     ptype = registry.get(provider_type)
     if not ptype:
         return None, ['Choose a provider.']
-    name = (name or '').strip()
+    name = name.strip() if isinstance(name, str) else ''
     problems = [] if NAME_PATTERN.match(name) else ['Give the connection a name (1 to 80 letters, numbers and simple punctuation).']
     if Integration.query.filter(db.func.lower(Integration.name) == name.lower(),
                                 Integration.provider_type == provider_type).first():
@@ -269,7 +305,7 @@ def create(provider_type, name, form, actor):
 
 def update(row, name, form):
     ptype = registry.get(row.provider_type)
-    name = (name or '').strip()
+    name = name.strip() if isinstance(name, str) else ''
     problems = [] if NAME_PATTERN.match(name) else ['Give the connection a name (1 to 80 letters, numbers and simple punctuation).']
     clash = Integration.query.filter(db.func.lower(Integration.name) == name.lower(),
                                      Integration.provider_type == row.provider_type, Integration.id != row.id).first()
@@ -293,10 +329,7 @@ def update(row, name, form):
     if changed:
         # New settings have not been tested yet
         row.last_test_ok, row.last_test_at, row.last_test_message = None, None, None
-        if row.provider_type == 'entra_id':
-            from providers.entra_id import _tokens, _tokens_lock
-            with _tokens_lock:
-                _tokens.pop(row.id, None)
+        forget(row.id)
     db.session.commit()
     invalidate_caches()
     return []
@@ -310,8 +343,10 @@ def removal_blockers(row):
 
 
 def remove(row):
+    removed_id = row.id
     db.session.delete(row)
     db.session.commit()
+    forget(removed_id)
     invalidate_caches()
 
 

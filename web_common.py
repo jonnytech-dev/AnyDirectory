@@ -10,6 +10,7 @@ from functools import wraps
 
 from flask import jsonify, make_response, render_template, request
 
+import serial
 import twofa
 from auth import get_client_ip, get_current_user
 from database import db, AuditLog
@@ -42,13 +43,16 @@ def stepup_error(user, code=None):
     Sensitive actions ask for the person's own current 6-digit code, so a
     stolen sign-in cannot quietly make changes. Returns an error message, or None.
     """
-    locked_for = twofa.lock_seconds_left(user)
-    if locked_for:
-        return f'Too many incorrect codes. Try again in {minutes(locked_for)} minute(s).'
     if code is None:
         code = request.form.get('code', '')
-    ok = twofa.check_code(user, code)
-    db.session.commit()
+    # One code check at a time per account: parallel guesses are all counted, a code is used once
+    with serial.one_at_a_time('2fa', user.id):
+        db.session.refresh(user)
+        locked_for = twofa.lock_seconds_left(user)
+        if locked_for:
+            return f'Too many incorrect codes. Try again in {minutes(locked_for)} minute(s).'
+        ok = twofa.check_code(user, code)
+        db.session.commit()
     if not ok:
         log(user.username, '2fa_stepup', 'failed')
         return 'Your 6-digit code is not correct.'

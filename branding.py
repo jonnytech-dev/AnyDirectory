@@ -93,12 +93,12 @@ def save_logo(raw):
         raise ValueError('That file is too big. Use an image under 2 MB.')
     Image.MAX_IMAGE_PIXELS = MAX_PIXELS
     try:
-        probe = Image.open(io.BytesIO(raw))
+        probe = Image.open(io.BytesIO(raw), formats=sorted(ALLOWED_FORMATS))   # no other decoder ever runs
         fmt = probe.format
         if probe.width * probe.height > MAX_PIXELS:
             raise ValueError('That picture is too large. Use one under 5000 pixels on each side.')
         probe.verify()                                     # checks the file is complete and not damaged
-        img = Image.open(io.BytesIO(raw))                  # verify() leaves the first copy unusable
+        img = Image.open(io.BytesIO(raw), formats=sorted(ALLOWED_FORMATS))     # verify() leaves the first copy unusable
         if fmt not in ALLOWED_FORMATS:
             raise ValueError('Use a PNG, JPG, WEBP or GIF image. SVG files are not accepted.')
         img.seek(0)                                        # first frame only, for GIFs

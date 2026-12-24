@@ -14,7 +14,7 @@ Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; t
 | `socket sending error` / `EOF occurred in violation of protocol` (AD) | The domain controller closed an idle connection. The app now checks a kept connection before reusing it and reconnects, so this should not recur; if it does at the first connection, LDAPS itself is failing: check the DC has an LDAPS certificate and port 636 is reachable |
 | Import errors | The virtual environment is not active (your prompt should show `(venv)`), or run `pip install -r requirements.txt` again. Python 3.10+ |
 | I changed the Owner password in setup but the old one still works | The Owner is created only on first start. Change it in Settings > Profile, or delete `gw2ad.db` to start fresh |
-| Nothing at `http://localhost:5000` from another computer | By default it listens on this computer only. Set `GWS2AD_HOST=0.0.0.0` in `.env` (and use HTTPS) |
+| Nothing at `http://localhost:5000` from another computer | By default it listens on this computer only. Set `ANYDIRECTORY_HOST=0.0.0.0` in `.env` (and use HTTPS) |
 
 ## Demo mode
 
@@ -23,7 +23,7 @@ Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; t
 | The sample data changed or vanished | It lives in memory and resets on restart. Integrations > Connection mode > Reset |
 | No Connection mode panel on Integrations | Only the Owner sees it |
 | An integration I set up still shows sample data | The app is in Demo mode, where every integration shows sample data. Go Live in Integrations > Connection mode |
-| "Live mode needs ... saved first" | Run `python setup_secrets.py --live`, restart, try again |
+| "Live mode needs ... saved first" | Run `python setup_secrets.py --live`, then try again (no restart needed: the app picks up new settings on the next request) |
 | "Live mode was not turned on because a check failed" | Read the lines under the message. Each says what failed |
 
 ## Google Workspace
@@ -43,6 +43,9 @@ Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; t
 |---|---|
 | Failed to connect | LDAPS must work: `Test-NetConnection <dc> -Port 636`. The DC needs a certificate and this machine must trust it. Check host name, bind DN and password |
 | Sync: `insufficientAccessRights` | The service account lacks rights on the base DN. See [going-live.md](going-live.md#33-delegate-permissions) |
+| `certificate verify failed` when connecting to AD | Certificate checking is on and the domain controller's certificate is not trusted. Give your domain's CA certificate (PEM) as the *CA certificate file* in `setup_secrets.py --live`, and use the DC's full host name, not its IP. See [going-live.md](going-live.md#34-ldaps-port-636) |
+| `certificate verify failed` when sending email | The mail server's certificate is not trusted, or the server name does not match it. Use the name on its certificate (for Gmail, `smtp.gmail.com`) |
+| "Only the Owner can change or delete administrator accounts" | That person is a Google super admin or delegated admin, or an AD administrator account or protected group. Ask the Owner. See [roles-and-permissions.md](roles-and-permissions.md) |
 | Creating a user: `Failed to set 'Password never expires'` / `insufficientAccessRights` | The service account lacks **Unexpire Password** on the domain object itself (not the OU). See step 3 in [going-live.md](going-live.md#33-delegate-permissions) |
 | Root-level users sync, sub-OU users fail, the sub-OU is never created | The **Organizational Unit objects** delegation is missing (a separate checkbox). Pre-creating the OU by hand does not help, since the app also creates a `Users` OU inside it |
 | An OU that Google no longer has is not deleted | It is only deleted when empty. The sync log says `still contains N object(s)`. Check for an ignored user or group, a computer, or another ignored OU inside it. If the log says `Could not delete OU ... insufficientAccessRights`, the delegation lacks "Delete selected objects" for OU objects |

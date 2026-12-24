@@ -34,6 +34,8 @@ What keeps it safe (details in docs/password-reset-portal.md):
   - The pages use no JavaScript and send strict browser security headers.
   - Every step is written to the audit log (never the code or the password).
 """
+import ssl
+import serial
 import hashlib
 import hmac
 import os
@@ -173,6 +175,32 @@ def _note_wrong_code(ip):
         _wrong_codes.setdefault(ip, []).append(time.time())
 
 
+def _reserve_try(ip):
+    """
+    Checks the computer's limit and counts this try in one step, so tries sent at once
+    cannot all slip under it. Returns a stamp to give back if the code turns out right,
+    or None when the limit is reached.
+    """
+    now = time.time()
+    with _wrong_lock:
+        recent = [t for t in _wrong_codes.get(ip, []) if now - t < 3600]
+        if len(recent) >= MAX_WRONG_CODES_PER_IP:
+            _wrong_codes[ip] = recent
+            return None
+        recent.append(now)
+        _wrong_codes[ip] = recent
+        return now
+
+
+def _release_try(ip, stamp):
+    """A right code does not count against the computer"""
+    with _wrong_lock:
+        try:
+            _wrong_codes.get(ip, []).remove(stamp)
+        except ValueError:
+            pass
+
+
 def csrf_token():
     token = session.get('_csrf')
     if not token:
@@ -202,8 +230,12 @@ def check_eligibility(email):
         return None, 'suspended in Google'
     if info.get('isAdmin') or info.get('isDelegatedAdmin'):
         return None, 'Google admin (reset by an administrator)'
-    if not get_ad_connector().has_user(info['email']):
+    ad = get_ad_connector()
+    if not ad.has_user(info['email']):
         return None, 'no Active Directory account'
+    # A domain administrator is reset by a person too, even when their Google account is ordinary
+    if ad.is_protected_user(info['email']):
+        return None, 'Active Directory administrator (reset by an administrator)'
     return info, ''
 
 
@@ -214,7 +246,7 @@ def send_mail(to, subject, body):
     msg['From'] = SMTP_CONFIG['from_address']
     msg['To'] = to
     with smtplib.SMTP(SMTP_CONFIG['smtp_server'], SMTP_CONFIG['smtp_port'], timeout=20) as server:
-        server.starttls()
+        server.starttls(context=ssl.create_default_context())   # checks the mail server's certificate
         server.login(SMTP_CONFIG['from_address'], SMTP_CONFIG['password'])
         server.send_message(msg)
 
@@ -303,13 +335,23 @@ def _usable_row(email):
             .order_by(PasswordResetRequest.id.desc()).first())
 
 
-def check_code(email, code, ip):
-    """Returns the one-time token if the code is right, else None"""
+def check_code(email, code, ip, counted=False):
+    """
+    Returns the one-time token if the code is right, else None. counted=True when the try
+    was already counted against the computer (_reserve_try). One check at a time per
+    address, so tries sent at once are all counted against the code's 5.
+    """
+    with serial.one_at_a_time('reset-code', (email or '').lower()):
+        return _check_code(email, code, ip, counted)
+
+
+def _check_code(email, code, ip, counted):
     row = _usable_row(email)
     expected = row.code_hash if row else '0' * 64
     right = hmac.compare_digest(_fingerprint('code', email, code), expected) and row is not None
     if not right:
-        _note_wrong_code(ip)
+        if not counted:
+            _note_wrong_code(ip)
         if row:
             row.attempts += 1
             if row.attempts >= MAX_CODE_ATTEMPTS:
@@ -347,7 +389,10 @@ def change_password(row, new_password, ip):
     If Active Directory then refuses the password (its rules are stricter), Google already has
     it, so the person is asked to choose another and both are set again on the next try.
     """
-    info, reason = check_eligibility(row.email)                  # checked again: things can change in ten minutes
+    try:
+        info, reason = check_eligibility(row.email)              # checked again: things can change in ten minutes
+    except Exception as e:                                       # a directory did not answer: refuse, never guess
+        info, reason = None, f'could not be checked again: {str(e)[:150]}'
     if not info:
         row.used = True
         db.session.commit()
@@ -511,13 +556,14 @@ def create_app():
         if not csrf_valid():
             return bad_form()
         ip = client_ip()
-        if _too_many_wrong_codes(ip):
+        stamp = _reserve_try(ip)             # counted now; given back below if the code is right
+        if stamp is None:
             return page('reset/verify.html', 429, error='Too many tries from this computer. Please wait an hour, or contact your IT team.',
                         demo_code=None)
         code = (request.form.get('code') or '').strip().replace(' ', '')
-        result = check_code(email, code, ip) if _CODE.match(code) else None
-        if not _CODE.match(code):
-            _note_wrong_code(ip)
+        result = check_code(email, code, ip, counted=True) if _CODE.match(code) else None
+        if result:
+            _release_try(ip, stamp)
         if not result:
             return page('reset/verify.html', 400, error='That code is not right, or it has expired. Check the email and try again, '
                         'or start over to get a new code.', demo_code=session.get('demo_code'))
@@ -538,6 +584,11 @@ def create_app():
 
     @portal.route('/new-password', methods=['POST'])
     def save_password():
+        # One password change at a time per request, so a token is used once
+        with serial.one_at_a_time('reset-token', session.get('reset_row')):
+            return _save_password()
+
+    def _save_password():
         row = current_row()
         if not row:
             return redirect(url_for('start'))

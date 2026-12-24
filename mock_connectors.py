@@ -288,6 +288,13 @@ class MockADConnector(ADConnector):
     def has_user(self, email):
         return self._find_user_dn(email, retries=1) is not None
 
+    def is_protected_user(self, email):
+        """In the sample company Maria Alvarez is the administrator, in AD as in Google"""
+        return (email or '').strip().lower() == f'malvarez@{DEMO_DOMAIN}'
+
+    def is_protected_group(self, sam_name):
+        return self.is_protected_name(sam_name)
+
     def _ensure_ou_exists(self, ou_name, base_dn):
         dn = f"OU={self._escape_dn_value(ou_name)},{base_dn}"
         self._note_ou(dn)

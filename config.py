@@ -72,14 +72,31 @@ except Exception as e:
     exit(1)
 
 
+def _session_signing_key():
+    """
+    The key that signs sign-in cookies. setup_secrets.py always stores one. If an
+    older settings file has none, one is derived from SECRETS_KEY, which only this
+    server knows, so a cookie can never be signed with a key anyone can look up.
+    """
+    stored = SECRETS.get('flask_secret_key')
+    if stored:
+        return stored
+    import hashlib
+    import hmac
+    return hmac.new(os.environ['SECRETS_KEY'].encode(), b'anydirectory|session-cookies', hashlib.sha256).hexdigest()
+
+
 # --- Flask Configuration ---
 class Config:
     """Base configuration"""
-    SECRET_KEY = SECRETS.get('flask_secret_key', 'dev-key-change-in-production')
+    SECRET_KEY = _session_signing_key()
     SQLALCHEMY_DATABASE_URI = f'sqlite:///{DATABASE_PATH}'
     SQLALCHEMY_TRACK_MODIFICATIONS = False
     JSON_SORT_KEYS = False
-    TEMPLATES_AUTO_RELOAD = True
+    TEMPLATES_AUTO_RELOAD = False         # pages are read once; a restart picks up a new version
+    # The largest request accepted. The biggest real one is a 2 MB logo upload;
+    # anything larger is refused before it is read into memory.
+    MAX_CONTENT_LENGTH = 4 * 1024 * 1024
     
     # Session configuration
     # 15 minutes of inactivity logs the user out. session.permanent=True
@@ -126,6 +143,13 @@ GWS_CONFIG = {
 # (see missing_live_settings below).
 DEMO_AD_BASE_DN = 'OU=GWS-Sync,DC=demo,DC=example,DC=com'
 
+
+def _truthy(value):
+    """A saved yes/no setting: True, 'true', 'yes', '1' and 'on' all mean yes"""
+    if isinstance(value, bool):
+        return value
+    return str(value or '').strip().lower() in ('1', 'true', 'yes', 'y', 'on')
+
 AD_CONFIG = {
     'server': SECRETS.get('ad_server'),
     # The root everything lives under: every lookup in ad_connector.py
@@ -151,6 +175,10 @@ AD_CONFIG = {
     'groups_ou_name': 'Groups',
     'bind_dn': SECRETS.get('ad_bind_dn'),
     'bind_password': SECRETS.get('ad_bind_password'),
+    # Check the domain controller's LDAPS certificate (setup_secrets.py --live asks).
+    # tls_ca_file: your domain's CA certificate (PEM), for an internal certificate authority.
+    'tls_validate': _truthy(SECRETS.get('ad_tls_validate')),
+    'tls_ca_file': paths.resolve_key_path(SECRETS.get('ad_tls_ca_file')) if SECRETS.get('ad_tls_ca_file') else None,
 }
 
 
@@ -220,7 +248,9 @@ def _apply(secrets):
                       subject=SECRETS.get('gws_subject'), customer=SECRETS.get('gws_customer'))
     AD_CONFIG.update(server=SECRETS.get('ad_server'),
                      base_dn=SECRETS.get('ad_base_dn') or DEMO_AD_BASE_DN,
-                     bind_dn=SECRETS.get('ad_bind_dn'), bind_password=SECRETS.get('ad_bind_password'))
+                     bind_dn=SECRETS.get('ad_bind_dn'), bind_password=SECRETS.get('ad_bind_password'),
+                     tls_validate=_truthy(SECRETS.get('ad_tls_validate')),
+                     tls_ca_file=paths.resolve_key_path(SECRETS.get('ad_tls_ca_file')) if SECRETS.get('ad_tls_ca_file') else None)
     SMTP_CONFIG.update(from_address=SECRETS.get('smtp_from_address'), password=SECRETS.get('smtp_password'),
                        smtp_server=SECRETS.get('smtp_server') or 'smtp.gmail.com',
                        smtp_port=int(SECRETS.get('smtp_port') or 587))

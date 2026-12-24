@@ -156,6 +156,20 @@ The app connects with **LDAPS only**. AD refuses to set a password over unencryp
 - The computer running the app must be able to reach `dc01.corp.example.com:636` and **trust the certificate**. On a domain-joined Windows server using an Enterprise CA, that is automatic.
 - Quick check from the app server: `Test-NetConnection dc01.corp.example.com -Port 636`.
 
+**Turn on certificate checking.** `setup_secrets.py --live` asks *Check the domain controller's certificate?* Answer
+**yes**. Without it, anyone who can pretend to be your domain controller on the network (for example by answering for its
+address) would receive the service account password and every password the app sets. Installs set up before this
+question existed are not checked until you run `setup_secrets.py --live` again; the **Run connection check** results
+and the Integrations page say so.
+
+- **In Docker, or on a server that is not in the domain,** the app does not know your domain's own certificate
+  authority. Export its certificate as **Base-64 (PEM)**, copy it into `/data/keys/` like the Google key, and give
+  `keys/<file name>` as the *CA certificate file*. To export it on a domain controller:
+  `certutil -ca.cert domain-ca.cer` then `certutil -encode domain-ca.cer domain-ca.pem`.
+- **The host name must match the certificate.** Use the domain controller's full name (`dc01.corp.example.com`),
+  not its IP address.
+- If the check fails with `certificate verify failed`, the CA file is wrong or missing, or the name does not match.
+
 ### 3.5 If the app runs as a Windows service or task on a domain controller
 
 A special case with its own steps (log on as a batch job via GPO, NTFS rights). See [deployment.md](deployment.md).

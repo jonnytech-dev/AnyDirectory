@@ -146,9 +146,9 @@ def query(args):
 
 def page(args):
     try:
-        number = max(1, int(args.get('page', 1)))
+        number = min(1_000_000, max(1, int(args.get('page', 1))))      # a huge number is not a server error
         per_page = min(PER_PAGE_MAX, max(1, int(args.get('per_page', 25))))
-    except ValueError:
+    except (TypeError, ValueError, OverflowError):
         number, per_page = 1, 25
     q = query(args)
     total = q.count()

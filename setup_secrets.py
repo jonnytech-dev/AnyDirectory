@@ -31,6 +31,7 @@ from pathlib import Path
 from cryptography.fernet import Fernet, InvalidToken
 
 import paths
+import passwords
 
 ROOT = Path(__file__).parent
 ENC_FILE = paths.SECRETS_FILE
@@ -113,14 +114,21 @@ def first_run(non_interactive=False):
     if non_interactive:
         username = paths.env("OWNER_USERNAME", "")
         password = paths.env("OWNER_PASSWORD", "")
-        if not username or len(password) < 8:
-            print("[ERROR] Set ANYDIRECTORY_OWNER_USERNAME and ANYDIRECTORY_OWNER_PASSWORD (8+ characters).")
+        problem = passwords.check_new_password(password, password, username) if username else 'no username'
+        if problem:
+            print("[ERROR] Set ANYDIRECTORY_OWNER_USERNAME and ANYDIRECTORY_OWNER_PASSWORD "
+                  f"({passwords.MIN_LENGTH}+ characters, the same rules as the app). {problem if username else ''}".rstrip())
             return False
     else:
         print("This creates the Owner login for the web app. The app starts in Demo mode,")
         print("so you do not need any Google or Active Directory details yet.\n")
         username = _ask("Owner username", "owner")
-        password = _ask_new_password("Owner password (8+ characters)", 8)
+        while True:
+            password = _ask_new_password(f"Owner password ({passwords.MIN_LENGTH}+ characters)", passwords.MIN_LENGTH)
+            problem = passwords.check_new_password(password, password, username)
+            if not problem:
+                break
+            print(f"  {problem}")
 
     paths.ensure_dirs()
     env_key = os.getenv("SECRETS_KEY")
@@ -161,6 +169,25 @@ def add_live_settings():
     secrets["ad_bind_dn"] = _ask("Service account DN or user principal name", secrets.get("ad_bind_dn", ""))
     secrets["ad_bind_password"] = _ask_secret("Service account password") if not secrets.get("ad_bind_password") \
         else (getpass.getpass("Service account password (Enter keeps the saved one): ").strip() or secrets["ad_bind_password"])
+
+    print("\nCertificate check: the app checks that it is really talking to your domain controller, so a fake")
+    print("server on the network cannot collect the service account password. Strongly recommended.")
+    validate = _ask("Check the domain controller's certificate? (yes/no)",
+                    "yes" if str(secrets.get("ad_tls_validate", "yes")).lower() in ("1", "true", "yes", "y", "on") else "no")
+    secrets["ad_tls_validate"] = validate.strip().lower() in ("y", "yes", "true", "1", "on")
+    if secrets["ad_tls_validate"]:
+        print("If your domain uses its own certificate authority (Active Directory Certificate Services), copy its")
+        print("certificate (PEM, Base-64) into the keys folder and give its path, e.g. keys/domain-ca.pem.")
+        print("Press Enter to use the certificates this computer already trusts.")
+        while True:
+            ca = _ask("CA certificate file", secrets.get("ad_tls_ca_file", "") or "")
+            if not ca or os.path.isfile(paths.resolve_key_path(ca)):
+                break
+            print(f"[ERROR] Not found: {paths.resolve_key_path(ca)}. Copy the file there first, or press Enter.")
+        secrets["ad_tls_ca_file"] = ca
+    else:
+        secrets["ad_tls_ca_file"] = ""
+        print("[WARN] Certificates will not be checked. The Integrations page shows a warning until you turn this on.")
 
     print("\n--- Email (sends new people their account details) ---")
     secrets["smtp_server"] = _ask("Mail server", secrets.get("smtp_server", "smtp.gmail.com"))

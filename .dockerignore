@@ -1,35 +1,44 @@
-# Never in the image: secrets, per-install state, keys and certificates
-.env
-.env.*
-secrets/
-secrets.json
-secrets.json.enc
-*.db
-*.db.*
-*.bak
-connection_mode.json
-keys/
-*.pem
-*.pfx
-*.key
-*.csr
-*.crt
-logs/
-data_backup/
-branding/
+# Never in the image: secrets, per-install state, keys and certificates.
+# "**/" matches in every folder, so a data or certs folder kept inside the
+# project (for example ./data mounted as /data) is never copied in either.
+**/.env
+**/.env.*
+**/secrets/
+**/secrets.json
+**/secrets.json.*
+**/*.db
+**/*.db.*
+**/*.bak
+**/connection_mode.json
+**/keys/
+**/*.pem
+**/*.pfx
+**/*.p12
+**/*.key
+**/*.csr
+**/*.crt
+**/*.cer
+**/logs/
+**/data_backup/
+**/branding/
+data/
+certs/
 
 # Not needed to run
 .git/
 .gitignore
+.gitattributes
 .vscode/
 .idea/
-__pycache__/
-*.pyc
+**/__pycache__/
+**/*.pyc
 venv/
 .venv/
 tests/
 docs/
+anydirectory/
 install-windows-service.ps1
 docker-compose*.yml
 Dockerfile
+.dockerignore
 .github/

@@ -5,8 +5,13 @@ Login, session management, and permission checking.
 """
 
 import hmac
+from werkzeug.security import check_password_hash, generate_password_hash
 import secrets
 import time
+
+# The longest a sign-in lasts, however active it is. 15 minutes without a
+# request also ends it (PERMANENT_SESSION_LIFETIME in config.py).
+MAX_SESSION_SECONDS = 12 * 3600
 from datetime import datetime
 from flask import session, redirect, url_for, request
 from functools import wraps
@@ -21,21 +26,44 @@ def login_user(username, password):
     Authenticate user and return admin object if successful.
     Returns None if authentication fails.
     """
-    admin = Admin.query.filter_by(username=username, is_active=True).first()
-    
+    admin = Admin.query.filter_by(username=username).first()
+
     # Only checks the password. The login time is recorded by complete_login()
     # once the whole sign-in (including two-step verification) is finished.
-    if admin and admin.check_password(password):
+    # A missing account is checked against a stand-in hash, so the answer takes
+    # the same time and does not reveal which usernames exist.
+    if not admin:
+        check_password_hash(_dummy_hash(), password)
+        return None
+    if admin.check_password(password) and admin.is_active:
         return admin
-    
+
     return None
+
+
+_DUMMY = []
+
+
+def _dummy_hash():
+    if not _DUMMY:
+        _DUMMY.append(generate_password_hash(secrets.token_urlsafe(16), method='pbkdf2:sha256'))
+    return _DUMMY[0]
+
+
+def _account_stamp(admin):
+    """Ties a session to this very account, so a new account that is given a deleted one's id is never signed in by it"""
+    return admin.created_at.isoformat() if admin.created_at else ''
 
 
 def set_session(admin):
     """Store admin info in Flask session"""
+    started = session.get('login_at') if session.get('user_id') == admin.id else None
     session['user_id'] = admin.id
     session['username'] = admin.username
     session['role'] = admin.role
+    session['epoch'] = admin.session_epoch or 0
+    session['account'] = _account_stamp(admin)
+    session['login_at'] = started or time.time()
     session.permanent = True
 
 
@@ -99,9 +127,26 @@ def get_current_user():
     # An account only counts as signed in once two-step verification is set
     # up. This also ends the session of anyone whose two-step was just reset
     # or who was already signed in before two-step existed.
-    if not admin or not admin.is_active or not admin.two_factor_enabled:
+    if not admin or not admin.is_active or not admin.two_factor_enabled or not _session_still_valid(admin):
+        if 'user_id' in session:
+            session.clear()          # a dead session is not kept alive by later requests
         return None
     return admin
+
+
+def _session_still_valid(admin):
+    """
+    False once the account signed out everywhere (new password, two-step reset or new
+    device, deactivation), once the session is older than MAX_SESSION_SECONDS, or if
+    the session belongs to a deleted account whose id was given to a new one.
+    """
+    try:
+        epoch_ok = int(session.get('epoch', -1)) == int(admin.session_epoch or 0)
+        age = time.time() - float(session.get('login_at', 0))
+    except (TypeError, ValueError):
+        return False
+    stamp_ok = hmac.compare_digest(str(session.get('account', '')), _account_stamp(admin))
+    return epoch_ok and stamp_ok and 0 <= age <= MAX_SESSION_SECONDS
 
 
 def logout_user():
@@ -140,7 +185,21 @@ def permission_required(action):
 
 
 def get_client_ip():
-    """Get client IP address from request"""
-    if request.headers.getlist("X-Forwarded-For"):
-        return request.headers.getlist("X-Forwarded-For")[0]
-    return request.remote_addr
+    """
+    The address shown in the audit log. Anyone can send an X-Forwarded-For
+    header, so it is only believed when ANYDIRECTORY_TRUST_PROXY=true says a
+    reverse proxy of your own sits in front, and then only its last entry
+    (the one that proxy added).
+    """
+    import os
+    if os.environ.get('ANYDIRECTORY_TRUST_PROXY', '').strip().lower() in ('1', 'true', 'yes', 'on'):
+        forwarded = request.headers.get('X-Forwarded-For', '')
+        if forwarded.strip():
+            return forwarded.split(',')[-1].strip()[:64]
+    return (request.remote_addr or '')[:64]
+
+
+def logout_token_valid():
+    """The sign-out link carries the form token, so another site cannot sign people out"""
+    sent = request.args.get('t', '') or request.form.get('csrf_token', '')
+    return bool(sent) and hmac.compare_digest(str(session.get('_csrf', '')), sent)

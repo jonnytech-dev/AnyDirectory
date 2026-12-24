@@ -49,7 +49,14 @@ These are not ticked per person; they follow the role.
 | Add or remove OUs on the Directory page | Yes | Yes | No |
 | Export the directory as CSV | Yes | Yes | No |
 
-Every writable directory can be changed on the Directory page by anyone with the matching permission, including a sync destination (Active Directory by default). Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
+Every writable directory can be changed on the Directory page by anyone with the matching permission, including a sync destination (Active Directory by default).
+
+**Directory administrator accounts are the Owner's alone.** Google Workspace super admins and delegated admins, Active
+Directory accounts AD protects (`adminCount=1`, members of Domain Admins, Administrators and the other built-in admin
+groups) and those groups themselves can be changed or deleted only by the **Owner**, not by Admins or any role. A new
+password for a super admin would be the whole Google tenant, more power than any role is given. The server checks the
+account in the directory before every edit, password change and delete, on every route, and refuses if the directory
+cannot be asked. The password reset page refuses these accounts for the same reason. Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
 
 Everyone who can sign in can **view** the Overview and Directory. Buttons a person cannot use are hidden, and the server refuses the request
 anyway if someone calls the API directly. That is tested for every account type against every route.

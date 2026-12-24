@@ -8,6 +8,7 @@ also reads what the service account is allowed to do (ad_permissions.py).
 
 Each check returns (name, ok, message) with a plain-English message.
 """
+import ssl
 import smtplib
 
 from config import SMTP_CONFIG
@@ -35,6 +36,13 @@ def check_ad_all():
     except Exception as e:
         return [('Active Directory', False, str(e))]
     lines = [('Active Directory', True, f'Signed in over LDAPS and read {count} user(s) under the base DN.')]
+    cfg = ad.cfg or {}
+    if cfg.get('tls_validate') or cfg.get('tls_ca_file'):
+        lines.append(('AD certificate', True, "The domain controller's certificate was checked and is trusted."))
+    else:
+        # Not a failure (older installs keep working), but said plainly every time
+        lines.append(('AD certificate', True, "Not checked. A fake server on your network could collect the service "
+                      "account password. Turn it on with  setup_secrets.py --live  (Check the domain controller's certificate: yes)."))
     try:
         import ad_permissions
         for label, status, detail in ad_permissions.check(ad):
@@ -48,7 +56,7 @@ def check_ad_all():
 def check_email():
     try:
         with smtplib.SMTP(SMTP_CONFIG['smtp_server'], SMTP_CONFIG['smtp_port'], timeout=15) as server:
-            server.starttls()
+            server.starttls(context=ssl.create_default_context())   # checks the mail server's certificate
             server.login(SMTP_CONFIG['from_address'], SMTP_CONFIG['password'])
         return ('Email', True, 'The mail server accepted the sign-in.')
     except Exception as e:

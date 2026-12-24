@@ -159,10 +159,16 @@ class Helpers:
         return self.passwords.get(username, PASSWORD)
 
     def login_password(self, username, password=None):
-        return self.POST('/login', {'username': username, 'password': password or self.pw(username)})
+        page = self.client.get('/login').get_data(as_text=True)
+        return self.POST('/login', {'username': username, 'password': password or self.pw(username),
+                                    'csrf_token': self.csrf(page)})
+
+    def logout_token(self):
+        with self.client.session_transaction() as s:
+            return s.get('_csrf', '')
 
     def logout(self):
-        self.GET('/logout')
+        self.client.get('/logout', query_string={'t': self.logout_token()})
         self.client.get('/login/cancel')
 
     def enroll(self, username):

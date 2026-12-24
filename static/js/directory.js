@@ -326,6 +326,7 @@
             : 'At least 8 characters.';
         $('uOuWrap').hidden = !isGws;
         $('uGroupsWrap').hidden = !isGws;
+        $('uGroups').dataset.loaded = '';
         if (!isGws) return;
         try {
             const [ous, groups] = await Promise.all([
@@ -338,6 +339,7 @@
             const mine = new Set(editing ? (userCtx.row.member_of || []) : []);
             $('uGroups').innerHTML = groups.items.length ? groups.items.map(g => `<label><input type="checkbox" value="${esc(g.email)}" ${mine.has(g.email) ? 'checked' : ''}> ${esc(g.name)}<span class="sub">${esc(g.email)}</span></label>`).join('')
                 : '<p class="muted" style="margin:.4rem">No groups yet.</p>';
+            $('uGroups').dataset.loaded = '1';
         } catch (e) { showErr('uErr', e.message); }
     }
 
@@ -357,7 +359,13 @@
         if (pw) { body.password = pw; body.confirmPassword = pw2; }
         if (it && it.provider === 'google_workspace') {
             body.orgUnitPath = $('uOu').value || '/';
-            body.groups = [...$('uGroups').querySelectorAll('input:checked')].map(c => c.value);
+            // Only when the list loaded, and keeping memberships of groups the list did not show
+            // (it shows the first 100): a group that is not on screen is never removed by mistake.
+            if ($('uGroups').dataset.loaded === '1') {
+                const shown = new Set([...$('uGroups').querySelectorAll('input')].map(c => c.value.toLowerCase()));
+                const hidden = editing ? (userCtx.row.member_of || []).filter(g => !shown.has(String(g).toLowerCase())) : [];
+                body.groups = [...$('uGroups').querySelectorAll('input:checked')].map(c => c.value).concat(hidden);
+            }
         }
         const btn = $('uSave'); btn.disabled = true;
         try {

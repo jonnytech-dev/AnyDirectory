@@ -13,6 +13,7 @@ from gws_connector import get_gws_connector
 from ad_connector import get_ad_connector
 from database import SyncStatus, AuditLog, db
 from datetime import datetime
+import ssl
 import smtplib
 from email.mime.text import MIMEText
 from config import SMTP_CONFIG
@@ -94,8 +95,8 @@ IT Department"""
             msg['From'] = SMTP_CONFIG['from_address']
             msg['To'] = user_email
             
-            with smtplib.SMTP(SMTP_CONFIG['smtp_server'], SMTP_CONFIG['smtp_port']) as server:
-                server.starttls()
+            with smtplib.SMTP(SMTP_CONFIG['smtp_server'], SMTP_CONFIG['smtp_port'], timeout=20) as server:
+                server.starttls(context=ssl.create_default_context())   # checks the mail server's certificate
                 server.login(SMTP_CONFIG['from_address'], SMTP_CONFIG['password'])
                 server.send_message(msg)
             

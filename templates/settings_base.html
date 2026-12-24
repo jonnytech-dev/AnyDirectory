@@ -26,6 +26,8 @@
         <div class="alert alert-{{ notice[0] }}"><div>{{ notice[1] }}</div></div>
     {% endif %}
 
+    {# One page heading for screen readers on the sections whose visible title is a card heading #}
+    {% block page_heading %}<h1 class="sr-only">Settings: {{ {'profile': 'Profile', 'accounts': 'Accounts', 'roles': 'Roles', 'ignored': 'Ignore list', 'branding': 'Branding'}.get(tab, 'Settings') }}</h1>{% endblock %}
     {% block settings_body %}{% endblock %}
 </div>
 {% endblock %}

@@ -170,7 +170,10 @@ def t_password_rules():
     assert 'at least 12' in passwords.check_new_password('short1', 'short1', 'jon')
     assert 'username' in passwords.check_new_password('My-JON-password-1', 'My-JON-password-1', 'jon')
     assert '128' in passwords.check_new_password('x' * 129, 'x' * 129, 'jon')
-    assert passwords.check_new_password('a' * 12, 'a' * 12, '') is None                     # no username given, nothing to compare
+    assert passwords.check_new_password('jon river stone', 'jon river stone', '') is None   # no username given, nothing to compare
+    # long but among the first guesses: padded common words, one repeated letter, simple runs
+    for easy in ('Password1234!', 'welcome2024!!', 'a' * 12, 'abcdefghijkl', '123456789012', 'anydirectory1'):
+        assert 'too easy' in (passwords.check_new_password(easy, easy, '') or ''), easy
 
 
 CHECKS = [(k[2:].replace('_', ' ').capitalize(), v) for k, v in list(globals().items()) if k.startswith('t_') and callable(v)]

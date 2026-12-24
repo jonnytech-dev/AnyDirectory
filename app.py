@@ -9,11 +9,12 @@ Integrations and Activity pages and their API live in blueprints/.
 from flask import Flask, render_template, request, jsonify, redirect, url_for, session, make_response, abort, send_file
 from config import Config, APP_ROOT
 from database import db, init_db, Admin, Role, AuditLog, SyncStatus, IgnoredSyncItem, AppSettings, SyncRule
-from auth import (login_required, permission_required, login_user, set_session, logout_user,
+from auth import (login_required, permission_required, login_user, set_session, logout_user, logout_token_valid,
                   get_current_user, get_client_ip, complete_login, start_pending_login,
                   get_pending_admin, clear_pending_login, csrf_token, csrf_valid)
 import twofa
 import loginlock
+import serial
 import permissions
 import passwords
 import mode
@@ -95,7 +96,60 @@ def security_headers(response):
     h.setdefault('Cross-Origin-Opener-Policy', 'same-origin')
     if request.is_secure:
         h.setdefault('Strict-Transport-Security', 'max-age=31536000')
+    # Pages and API answers hold directory data: never keep them in a browser or
+    # proxy cache. Style sheets, scripts, icons and the logo keep their own rules.
+    if request.endpoint != 'static' and 'Cache-Control' not in h:
+        h['Cache-Control'] = 'no-store'
     return response
+
+
+@app.after_request
+def fresh_after_writes(response):
+    """After any change through the API or a settings form, short-lived answers are read again (integrations.changed)"""
+    if request.method in ('POST', 'PUT', 'PATCH', 'DELETE') and response.status_code < 400 \
+            and (request.path.startswith('/api/') or request.path.startswith('/settings/')):
+        integrations.changed()
+    return response
+
+
+def _json_object():
+    """The request's JSON body when it is an object, else {} (a list, a number or broken JSON is not a crash)"""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
+def _int_arg(name, default, low, high):
+    """A whole number from the query string, kept between low and high (bad input gives the default)"""
+    try:
+        value = int(request.args.get(name, default))
+    except (TypeError, ValueError, OverflowError):
+        value = default
+    return max(low, min(high, value))
+
+
+def _server_error(e):
+    """The details go to the server console; the browser gets a plain message (no hosts, addresses or SQL)"""
+    import traceback
+    traceback.print_exception(type(e), e, e.__traceback__)
+    return jsonify({'error': 'Something went wrong on the server. The details are in the server log.'}), 500
+
+
+def _api_error(status, message):
+    """JSON for the API (the pages' scripts read it), the usual short page for everything else"""
+    def handler(e):
+        if request.path.startswith('/api/'):
+            return jsonify({'error': message}), status
+        if status == 413 and request.path == '/settings/branding':
+            return redirect(url_for('settings_branding', notice='logo_too_big'))
+        return e
+    return handler
+
+
+for _status, _message in ((400, 'The request was not understood.'),
+                          (405, 'That action is not allowed here.'),
+                          (413, 'That request is too large. A logo must be under 2 MB.'),
+                          (415, 'Send the request as JSON.')):
+    app.register_error_handler(_status, _api_error(_status, _message))
 
 
 @app.context_processor
@@ -242,44 +296,49 @@ def _minutes(seconds):
 def login():
     """Step 1 of signing in: username and password"""
     if request.method == 'POST':
-        username = request.form.get('username', '').strip()
-        password = request.form.get('password', '')
+        if not csrf_valid():
+            # The page was open too long, cookies are off, or another site sent the form
+            return render_template('login.html', error='Your sign-in took too long. Please sign in again.'), 400
+        username = request.form.get('username', '').strip()[:80]      # no username is longer
+        password = request.form.get('password', '')[:256]
 
-        # Real account or not, a name is locked after 5 wrong passwords, so the
-        # page behaves the same either way and never reveals which names exist.
-        account = Admin.query.filter_by(username=username).first()
-        tracker = (lambda: loginlock.lock_seconds_left(account)) if account else (lambda: unknown_names.lock_seconds_left(username))
-        locked_msg = lambda secs: f'Too many failed attempts. Try again in {_minutes(secs)} minute(s).'
+        # One attempt at a time per name, so parallel guesses are all counted (serial.py)
+        with serial.one_at_a_time('login', username.lower()):
+            # Real account or not, a name is locked after 5 wrong passwords, so the
+            # page behaves the same either way and never reveals which names exist.
+            account = Admin.query.filter_by(username=username).first()
+            tracker = (lambda: loginlock.lock_seconds_left(account)) if account else (lambda: unknown_names.lock_seconds_left(username))
+            locked_msg = lambda secs: f'Too many failed attempts. Try again in {_minutes(secs)} minute(s).'
 
-        if tracker():
-            _log(username, 'login', 'failed', {'reason': 'locked'})
-            return render_template('login.html', error=locked_msg(tracker()))
+            if tracker():
+                _log(username, 'login', 'failed', {'reason': 'locked'})
+                return render_template('login.html', error=locked_msg(tracker()))
 
-        admin = login_user(username, password)
+            admin = login_user(username, password)
 
-        if not admin:
-            if account:
-                loginlock.register_failure(account)
-                db.session.commit()
-            else:
-                unknown_names.register_failure(username)
-            _log(username, 'login', 'failed', {'reason': 'Invalid credentials'})
-            error = locked_msg(tracker()) if tracker() else 'Invalid username or password'
-            return render_template('login.html', error=error)
+            if not admin:
+                if account:
+                    loginlock.register_failure(account)
+                    db.session.commit()
+                else:
+                    unknown_names.register_failure(username)
+                _log(username, 'login', 'failed', {'reason': 'Invalid credentials'})
+                error = locked_msg(tracker()) if tracker() else 'Invalid username or password'
+                return render_template('login.html', error=error)
 
-        loginlock.register_success(admin)
-        db.session.commit()
+            loginlock.register_success(admin)
+            db.session.commit()
 
-        # The password was right. Now the second step.
-        if admin.two_factor_enabled:
-            start_pending_login(admin, 'verify')
-            _log(username, 'login_password', 'success', {'next': 'two-step code'})
-            return redirect(url_for('login_verify'))
+            # The password was right. Now the second step.
+            if admin.two_factor_enabled:
+                start_pending_login(admin, 'verify')
+                _log(username, 'login_password', 'success', {'next': 'two-step code'})
+                return redirect(url_for('login_verify'))
 
-        # Not set up yet: they cannot get in until they finish it
-        start_pending_login(admin, 'enroll')
-        _log(username, 'login_password', 'success', {'next': 'two-step setup'})
-        return redirect(url_for('login_setup'))
+            # Not set up yet: they cannot get in until they finish it
+            start_pending_login(admin, 'enroll')
+            _log(username, 'login_password', 'success', {'next': 'two-step setup'})
+            return redirect(url_for('login_setup'))
 
     error = 'Your sign-in took too long. Please sign in again.' if request.args.get('expired') else None
     return render_template('login.html', error=error)
@@ -300,34 +359,37 @@ def login_verify():
 
         recovery = request.form.get('recovery_code', '').strip()
         show_recovery = bool(recovery)
-        locked_for = twofa.lock_seconds_left(admin)
+        # One code check at a time per account: parallel guesses are all counted, a code is used once (serial.py)
+        with serial.one_at_a_time('2fa', admin.id):
+            db.session.refresh(admin)        # counters and the last used code as they are now
+            locked_for = twofa.lock_seconds_left(admin)
 
-        if locked_for:
-            error = f'Too many incorrect codes. Try again in {_minutes(locked_for)} minute(s).'
-            _log(admin.username, 'login_2fa', 'failed', {'reason': 'locked'})
-        else:
-            if recovery:
-                ok = twofa.check_recovery_code(admin, recovery)
-                method = 'recovery code'
+            if locked_for:
+                error = f'Too many incorrect codes. Try again in {_minutes(locked_for)} minute(s).'
+                _log(admin.username, 'login_2fa', 'failed', {'reason': 'locked'})
             else:
-                ok = twofa.check_code(admin, request.form.get('code', ''))
-                method = 'authenticator code'
-            db.session.commit()
-
-            if ok:
-                complete_login(admin)
-                _log(admin.username, 'login', 'success', {'two_step': method})
                 if recovery:
-                    _log(admin.username, '2fa_recovery_used', 'success',
-                         {'codes_left': twofa.recovery_codes_left(admin.recovery_codes)})
-                    return redirect(url_for('settings_profile', notice='recovery_used'))
-                return redirect(url_for('pages.overview'))
+                    ok = twofa.check_recovery_code(admin, recovery)
+                    method = 'recovery code'
+                else:
+                    ok = twofa.check_code(admin, request.form.get('code', ''))
+                    method = 'authenticator code'
+                db.session.commit()
 
-            _log(admin.username, 'login_2fa', 'failed', {'method': method})
-            if twofa.lock_seconds_left(admin):
-                error = f'Too many incorrect codes. This account is locked for {twofa.LOCK_MINUTES} minutes.'
-            else:
-                error = 'That code is not correct. Please try again.'
+                if ok:
+                    complete_login(admin)
+                    _log(admin.username, 'login', 'success', {'two_step': method})
+                    if recovery:
+                        _log(admin.username, '2fa_recovery_used', 'success',
+                             {'codes_left': twofa.recovery_codes_left(admin.recovery_codes)})
+                        return redirect(url_for('settings_profile', notice='recovery_used'))
+                    return redirect(url_for('pages.overview'))
+
+                _log(admin.username, 'login_2fa', 'failed', {'method': method})
+                if twofa.lock_seconds_left(admin):
+                    error = f'Too many incorrect codes. This account is locked for {twofa.LOCK_MINUTES} minutes.'
+                else:
+                    error = 'That code is not correct. Please try again.'
 
     return _render_no_store('twofa_verify.html', error=error, show_recovery=show_recovery)
 
@@ -385,6 +447,8 @@ def _render_recovery(codes, next_url, next_label):
 def logout():
     """Logout user"""
     user = get_current_user()
+    if not logout_token_valid():
+        return redirect(url_for('pages.overview'))      # a link from another site: stay signed in
     AuditLog.log_action(
         admin_username=user.username,
         action='logout',
@@ -418,6 +482,7 @@ def how_it_works():
 # =====================================================================
 
 NOTICES = {
+    'logo_too_big': ('error', 'That file is too big. Use an image under 2 MB.'),
     'paired': ('success', 'Your new authenticator app is set up.'),
     'recovery_used': ('warning', 'You signed in with a recovery code. Each code works only once. '
                                  'Consider getting a fresh set below.'),
@@ -464,20 +529,9 @@ def settings_access(rule):
 
 
 def _stepup_error(user):
-    """
-    Sensitive actions ask for the person's own current 6-digit code, so a
-    stolen sign-in cannot quietly make changes. Returns an error message, or None.
-    """
-    locked_for = twofa.lock_seconds_left(user)
-    if locked_for:
-        return f'Too many incorrect codes. Try again in {_minutes(locked_for)} minute(s).'
-    ok = twofa.check_code(user, request.form.get('code', ''))
-    db.session.commit()
-    if not ok:
-        _log(user.username, '2fa_stepup', 'failed')
-        return 'Your 6-digit code is not correct.'
-    return None
-
+    """Sensitive actions ask for the person's own current 6-digit code (web_common.stepup_error). An error message, or None."""
+    from web_common import stepup_error
+    return stepup_error(user)
 
 def _looks_like_email(value):
     return len(value) <= 120 and re.match(r'^[^@\s]+@[^@\s]+\.[^@\s]+$', value) is not None
@@ -580,8 +634,9 @@ def settings_profile_password():
         error = 'The new password must be different from the current one.'
     if error:
         return _profile_page(user, password_error=error)
-    user.set_password(new)
+    user.set_password(new)           # signs out every other session of this account
     db.session.commit()
+    set_session(user)                # this one stays signed in
     _log(user.username, 'password_change', 'success')
     return redirect(url_for('settings_profile', notice='password_changed'))
 
@@ -672,6 +727,7 @@ def settings_profile_2fa_pair_confirm():
                              url_for('settings_profile'), 'Cancel',
                              'That code is not correct. Check the current code in your app and try again.')
     db.session.commit()
+    set_session(user)                # the old device's other sessions ended; this one stays signed in
     _log(user.username, '2fa_device_changed', 'success')
     if codes:
         return _render_recovery(codes, url_for('settings_profile'), 'Back to settings')
@@ -927,6 +983,7 @@ def settings_account_active(account_id):
     if error:
         return _detail_page(user, target, danger_error=error)
     target.is_active = activate
+    target.end_sessions()            # a session from before a deactivation never comes back on reactivation
     db.session.commit()
     _log(user.username, 'account_reactivated' if activate else 'account_deactivated', 'success', {'account': target.username})
     return redirect(url_for('settings_account_detail', account_id=target.id,
@@ -1290,9 +1347,11 @@ def api_get_email_settings():
 def api_toggle_email_settings():
     """Toggle email sending on/off"""
     user = get_current_user()
-    data = request.get_json()
+    data = _json_object()
     send_emails = data.get('send_emails', False)
-    
+    if not isinstance(send_emails, bool):
+        return jsonify({'error': 'send_emails must be true or false.'}), 400
+
     try:
         AppSettings.set_send_emails(send_emails)
         AuditLog.log_action(
@@ -1305,13 +1364,13 @@ def api_toggle_email_settings():
         )
         return jsonify({'success': True, 'message': f'Email sending {"enabled" if send_emails else "disabled"}'})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 def _rule_from_request():
     """The sync rule a request names (?rule= or JSON rule_id), or the default rule"""
     raw = request.args.get('rule')
     if raw is None and request.is_json:
-        raw = (request.get_json(silent=True) or {}).get('rule_id')
+        raw = _json_object().get('rule_id')
     if raw in (None, ''):
         return integrations.default_rule(), None
     rule = integrations.get_rule(raw)
@@ -1345,7 +1404,7 @@ def api_sync_preview():
                             source=get_client_ip(), rule_id=rule.id, integration_id=rule.destination_id)
         return jsonify(preview)
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 @app.route('/api/ignored-items', methods=['GET'])
 @login_required
@@ -1366,7 +1425,7 @@ def api_get_ignored_items():
 def api_add_ignored_item():
     """Keep an item in the destination: the rule will never delete it"""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     rule, err = _rule_from_request()
     if err:
         return err
@@ -1396,7 +1455,7 @@ def api_add_ignored_item():
                             rule_id=rule.id, integration_id=rule.destination_id)
         return jsonify({'success': True, 'message': f'Added {item_identifier} to ignore list'})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 @app.route('/api/ignored-items/<item_type>/<path:item_identifier>', methods=['DELETE'])
 @login_required
@@ -1414,7 +1473,7 @@ def api_remove_ignored_item(item_type, item_identifier):
                             status='success', details={}, source=get_client_ip(), rule_id=rule_id)
         return jsonify({'success': True, 'message': f'Removed {item_identifier} from ignore list'})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 @app.route('/api/sync', methods=['POST'])
 @login_required
@@ -1473,8 +1532,8 @@ def api_get_users():
         users = get_directory_cache()['users']
         
         # Pagination
-        page = int(request.args.get('page', 1))
-        limit = int(request.args.get('limit', 20))
+        page = _int_arg('page', 1, 1, 1_000_000)
+        limit = _int_arg('limit', 20, 1, 100_000)
         per_page = min(limit, 20) if limit <= 20 else limit  # Allow large limits for "all"
         total = len(users)
         pages = (total + per_page - 1) // per_page if per_page <= 20 else 1
@@ -1491,7 +1550,7 @@ def api_get_users():
             'per_page': per_page,
         })
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 @app.route('/api/users/<email>', methods=['GET'])
 @login_required
@@ -1515,7 +1574,7 @@ def api_get_user(email):
             'ad': ad_user or {'status': 'not_in_ad'},
         })
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 
 friendly_gws_error = ds.friendly_gws_error
@@ -1541,13 +1600,29 @@ def _finish(user, action, target, result, rule=None):
     return jsonify(body), status
 
 
+def _refuse_admin_target(user, action, email, gws, ad):
+    """A refusal response if a non-Owner tries to change a directory administrator account, else None (fails closed)"""
+    if user.role == permissions.OWNER:
+        return None
+    try:
+        reason = ds.protected_target('users', email, gws=gws, ad=ad)
+    except Exception as e:
+        reason = f'The directory could not be asked whether {email} is an administrator account ({str(e)[:150]})'
+    if not reason:
+        return None
+    text = f'{reason}. Only the Owner can change or delete administrator accounts. Nothing was changed.'
+    AuditLog.log_action(admin_username=user.username, action=action, target=f'user:{email}', status='failed',
+                        details={'refused': 'administrator account', 'error': text[:300]}, source=get_client_ip())
+    return jsonify({'error': text}), 403
+
+
 @app.route('/api/users', methods=['POST'])
 @login_required
 @permission_required('create_user')
 def api_create_user():
     """Create a new user in Active Directory AND Google Workspace, or in neither"""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     email = (data.get('email') or '').strip() if isinstance(data.get('email'), str) else ''
     try:
         gws, ad, rule = _default_pair()
@@ -1563,13 +1638,16 @@ def api_create_user():
 def api_update_user(email):
     """Update a user in Google (name, password, OU, groups); a new password also goes to AD"""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     try:
         gws, ad, rule = _default_pair()
     except Exception as e:
         AuditLog.log_action(admin_username=user.username, action='edit_user', target=f'user:{email}', status='failed',
                             details={'error': str(e)}, source=get_client_ip())
         return jsonify({'error': str(e)[:300]}), 400
+    refused = _refuse_admin_target(user, 'edit_user', email, gws, ad)
+    if refused:
+        return refused
     return _finish(user, 'edit_user', f'user:{email}', ds.gws_update_user(gws, ad, directory_cache, email, data), rule)
 
 @app.route('/api/users/<email>', methods=['DELETE'])
@@ -1582,6 +1660,9 @@ def api_delete_user(email):
         gws = get_gws_connector()
     except Exception as e:
         return _finish(user, 'delete_user', f'user:{email}', (500, {'error': str(e)}, 'failed', {'error': str(e)}))
+    refused = _refuse_admin_target(user, 'delete_user', email, gws, None)
+    if refused:
+        return refused
     return _finish(user, 'delete_user', f'user:{email}', ds.gws_delete_user(gws, directory_cache, email), integrations.default_rule())
 
 @app.route('/api/org-units', methods=['GET'])
@@ -1603,7 +1684,7 @@ def api_get_org_units():
         all_ous = [{'path': '/', 'name': 'Root (top level)', 'parentPath': ''}] + ous
         return jsonify({'orgUnits': all_ous})
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 # =====================================================================
 # API: GROUPS
@@ -1618,8 +1699,8 @@ def api_get_groups():
         groups = get_directory_cache()['groups']
         
         # Pagination
-        page = int(request.args.get('page', 1))
-        limit = int(request.args.get('limit', 20))
+        page = _int_arg('page', 1, 1, 1_000_000)
+        limit = _int_arg('limit', 20, 1, 100_000)
         per_page = min(limit, 20) if limit <= 20 else limit  # Allow large limits for "all"
         total = len(groups)
         pages = (total + per_page - 1) // per_page if per_page <= 20 else 1
@@ -1636,7 +1717,7 @@ def api_get_groups():
             'per_page': per_page,
         })
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 @app.route('/api/groups/<email>', methods=['GET'])
 @login_required
@@ -1666,7 +1747,7 @@ def api_get_group(email):
             'ad': ad_group or {'status': 'not_in_ad'},
         })
     except Exception as e:
-        return jsonify({'error': str(e)}), 500
+        return _server_error(e)
 
 @app.route('/api/groups', methods=['POST'])
 @login_required
@@ -1674,7 +1755,7 @@ def api_get_group(email):
 def api_create_group():
     """Create a new group in Active Directory AND Google Workspace, or in neither"""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     email = (data.get('email') or '').strip() if isinstance(data.get('email'), str) else ''
     try:
         gws, ad, rule = _default_pair()
@@ -1689,7 +1770,7 @@ def api_create_group():
 def api_update_group(email):
     """Update a Google group's name, description and members (AD follows at the next sync)"""
     user = get_current_user()
-    data = request.get_json(silent=True) or {}
+    data = _json_object()
     try:
         gws = get_gws_connector()
     except Exception as e:
@@ -1744,6 +1825,9 @@ if __name__ == '__main__':
     host = paths.env('HOST', '127.0.0.1')
     port = int(paths.env('PORT', 443 if ssl_context else 5000))
     print(f"[OK] Open {'https' if ssl_context else 'http'}://{'localhost' if host == '127.0.0.1' else host}:{port}")
+    if not ssl_context and host not in ('127.0.0.1', 'localhost', '::1'):
+        print("[WARNING] Other computers can reach this over plain HTTP, so passwords and codes cross the network unencrypted.")
+        print("          Turn on HTTPS (USE_HTTPS=true with cert.pem and key.pem, see docs/deployment.md).")
 
     # The self-service password reset page: a second small service, same address,
     # its own port (RESET_PORTAL_PORT, default 8443). HTTPS only: it uses cert.pem and

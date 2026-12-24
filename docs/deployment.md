@@ -59,8 +59,8 @@ Task Scheduler > Create Task (not Basic):
 ### Manage it
 
 ```powershell
-Get-Service AnyDirectory-Flask ; Restart-Service AnyDirectory-Flask                 # service
-Start-ScheduledTask -TaskName "AnyDirectory-Flask" ; Stop-ScheduledTask ...   # task
+Get-Service GWS2AD-Flask ; Restart-Service GWS2AD-Flask                 # service (the script's default name)
+Start-ScheduledTask -TaskName "GWS2AD-Flask" ; Stop-ScheduledTask ...   # task
 ```
 
 ## 4. HTTPS (do this before letting anyone else reach it)
@@ -79,10 +79,10 @@ All of them end with `cert.pem` and `key.pem` next to `app.py`. Then add to `.en
 
 ```
 USE_HTTPS=true
-GWS2AD_HOST=0.0.0.0        # only if other computers need to reach it
+ANYDIRECTORY_HOST=0.0.0.0  # only if other computers need to reach it
 ```
 
-With HTTPS on, the app listens on **443** (set `GWS2AD_PORT` to change it), and the session cookie is marked `Secure`.
+With HTTPS on, the app listens on **443** (set `ANYDIRECTORY_PORT` to change it), and the session cookie is marked `Secure`.
 If the files are missing it warns and falls back to HTTP.
 
 ### With an internal CA (what it was built for)
@@ -114,6 +114,6 @@ AnyDirectory also starts the self-service reset page on a second port, **HTTPS o
 
 ## 6. Check it
 
-- Sign in, run **Sync Workspace to AD** and read the preview.
+- Sign in, choose **Preview sync** on the Overview and read the preview.
 - After a reboot, confirm it came back on its own.
 - Integrations > Connection mode > **Run connection check** shows Google, AD and mail at a glance.

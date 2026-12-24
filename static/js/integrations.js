@@ -32,7 +32,7 @@
         const syncSwitch = `<button type="button" class="switch switch-sm" role="switch" aria-checked="${it.sync_enabled}" data-sync="${it.id}"
             aria-label="Sync enabled for ${esc(it.name)}" title="Sync ${it.sync_enabled ? 'on' : 'off'}${it.rules.length ? ` · in ${it.rules.length} rule${it.rules.length > 1 ? 's' : ''}` : ''}" ${state.canManage && it.enabled ? '' : 'disabled'}></button>`;
         const warn = [];
-        if (it.tls_verified === false) warn.push(`<p class="int-warn s-warn">${icon('alert', 'i i-sm')} LDAPS certificates are not checked. Turn on certificate checking so a fake server cannot read the service account password.</p>`);
+        if (it.tls_verified === false) warn.push(`<p class="int-warn s-warn">${icon('alert', 'i i-sm')} LDAPS certificates are not checked, so a fake server on your network could collect the service account password. ${it.config_source === 'legacy' ? 'Turn it on with <code>setup_secrets.py --live</code>.' : 'Turn it on in Settings.'}</p>`);
         if (it.last_test_ok === false && it.last_test_message) warn.push(`<p class="int-warn s-bad">${icon('alert', 'i i-sm')} ${esc(it.last_test_message)}</p>`);
         return `<article class="int-row ${it.enabled ? '' : 'is-disabled'}" aria-labelledby="int-${it.id}" data-find="${esc((it.name + ' ' + it.provider_name).toLowerCase())}">
             <span class="int-icon">${providerIcon(it.provider, 'i')}</span>

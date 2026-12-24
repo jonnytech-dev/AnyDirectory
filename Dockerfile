@@ -1,7 +1,9 @@
 # AnyDirectory: a small, non-root image. No secrets, database, keys or certificates
 # are copied in (see .dockerignore); they live in the /data and /certs volumes and
 # the SECRETS_KEY is given at run time.
-FROM python:3.12-slim AS base
+# Pinned to a Debian release so a rebuild never changes it silently. Get its
+# security updates with: docker compose build --pull && docker compose up -d
+FROM python:3.12-slim-trixie AS base
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

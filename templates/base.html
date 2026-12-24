@@ -28,7 +28,7 @@
                 ('pages.directory', 'Directory', 'users', ('pages.directory',)),
                 ('pages.integrations', 'Integrations', 'plug', ('pages.integrations',)),
                 ('pages.activity', 'Activity', 'activity', ('pages.activity',)),
-            ] %}
+            ] if endpoint != 'pages.activity' or (caps and caps.view_activity) %}
             {% set on = ep in matches %}
             <a href="{{ url_for(endpoint) }}" class="side-link{% if on %} active{% endif %}" aria-label="{{ label }}"{% if on %} aria-current="page"{% endif %}>
                 {{ icon(ic, 'i') }}<span class="side-tip" aria-hidden="true">{{ label }}</span>
@@ -50,7 +50,7 @@
                     <div class="menu-head"><strong>{{ uname }}</strong><span>{{ 'Demo mode' if demo_mode else 'Live mode' }}</span></div>
                     <a href="{{ url_for('settings_profile') }}" role="menuitem">{{ icon('user') }} Profile and security</a>
                     <a href="{{ url_for('how_it_works') }}" role="menuitem">{{ icon('help') }} How it works</a>
-                    <a href="{{ url_for('logout') }}" role="menuitem" class="danger">{{ icon('logout') }} Sign out</a>
+                    <a href="{{ url_for('logout', t=csrf_token()) }}" role="menuitem" class="danger">{{ icon('logout') }} Sign out</a>
                 </div>
             </details>
         </div>

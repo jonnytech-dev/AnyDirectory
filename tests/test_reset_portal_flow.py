@@ -135,7 +135,8 @@ class FakeMail:
     def __exit__(self, *a):
         return False
 
-    def starttls(self):
+    def starttls(self, context=None):
+        assert context is not None and context.verify_mode.name == 'CERT_REQUIRED' and context.check_hostname, 'the mail server certificate is checked'
         pass
 
     def login(self, *a):
@@ -647,6 +648,85 @@ def it_starts_as_its_own_https_service_and_never_as_plain_http():
     os.environ.pop('RESET_PORTAL_PORT')
 
 
+def an_active_directory_administrator_is_refused_too():
+    """A domain admin with an ordinary Google account is reset by a person, never here (also at the last step)"""
+    reset_demo_data()
+    clear_rows()
+    rp._wrong_codes.clear()
+    ad = get_mock_ad()
+    original = type(ad).is_protected_user
+    protected = {'dkim@example.com'}
+    type(ad).is_protected_user = lambda self, email: (email or '').strip().lower() in protected or original(self, email)
+    go_live()
+    try:
+        Person().ask('dkim@example.com')
+        assert not [r for r in rows('dkim@example.com') if r.eligible], 'no code for an AD administrator'
+        reasons = [json.loads(a[3])['reason'] for a in audit_actions('dkim@example.com') if a[3] and 'reason' in a[3]]
+        assert any('Active Directory administrator' in r for r in reasons), reasons
+
+        # Made an AD admin after the code was sent: stopped at the last step, nothing changes
+        protected.clear()
+        clear_rows()
+        p = Person()
+        p.ask('lwalsh@example.com')
+        code = code_in_mail('lwalsh@example.com')
+        assert p.enter(code).status_code == 303
+        protected.add('lwalsh@example.com')
+        r = p.choose(PASSWORD)
+        assert r.status_code == 400 and 'can no longer be completed' in p.html(r)
+        assert get_mock_ad().users['lwalsh@example.com'].get('passwordChanges', 0) == 0
+
+        # If AD cannot answer at the last step, the reset is refused rather than guessed
+        protected.clear()
+        clear_rows()
+        p = Person()
+        p.ask('lwalsh@example.com')
+        code = code_in_mail('lwalsh@example.com')
+        assert p.enter(code).status_code == 303
+        def broken(self, email):
+            raise RuntimeError('domain controller did not answer')
+        type(ad).is_protected_user = broken
+        r = p.choose(PASSWORD)
+        assert r.status_code == 400 and 'can no longer be completed' in p.html(r)
+        assert get_mock_ad().users['lwalsh@example.com'].get('passwordChanges', 0) == 0
+    finally:
+        type(ad).is_protected_user = original
+        go_demo()
+
+
+def parallel_wrong_codes_are_all_counted():
+    """Forty wrong codes sent at once still burn the code after five and stop the computer at twenty"""
+    import threading
+    reset_demo_data()
+    clear_rows()
+    rp._wrong_codes.clear()
+    p = Person()
+    landed = p.ask('praman@example.com')
+    right = demo_code(landed)
+    page = p.html(p.get('/verify'))
+    token = p.token(page)
+    wrong = next(c for c in ('000000', '111111', '222222', '333333') if c != right)
+    with p.c.session_transaction() as mine:
+        copied = dict(mine)
+    gate = threading.Barrier(40)
+    def guess():
+        c = portal.test_client()
+        c.environ_base['REMOTE_ADDR'] = p.ip
+        c.environ_base['wsgi.url_scheme'] = 'https'
+        with c.session_transaction() as theirs:
+            theirs.update(copied)
+        gate.wait()
+        c.post('/verify', data={'csrf_token': token, 'code': wrong})
+    threads = [threading.Thread(target=guess) for _ in range(40)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    row = rows('praman@example.com')[-1]
+    assert row.attempts == rp.MAX_CODE_ATTEMPTS and row.used, (row.attempts, row.used)
+    noted = len(rp._wrong_codes.get(p.ip, []))
+    assert noted == rp.MAX_WRONG_CODES_PER_IP, noted      # counted up to the limit, never past it
+    rp._wrong_codes.clear()
+
+
 STEPS = [
     ("The start page is plain, has no scripts and sends strict browser headers", start_page_is_plain_and_locked_down),
     ("A badly shaped address is refused before anything happens", a_wrong_address_shape_is_refused_before_anything_happens),
@@ -671,6 +751,8 @@ STEPS = [
     ("With the reasons switch on, the page says plainly why", with_the_reasons_switch_on_the_page_says_plainly_why),
     ("With the switch off, a mail failure looks like any other request", with_the_switch_off_a_mail_failure_looks_like_any_other_request),
     ("A person who becomes a Google admin mid-reset is stopped at the last step", a_super_admin_made_after_the_code_was_sent_is_stopped_at_the_last_step),
+    ("An Active Directory administrator is refused too, also at the last step", an_active_directory_administrator_is_refused_too),
+    ("Wrong codes sent all at once are all counted", parallel_wrong_codes_are_all_counted),
     ("Neither codes nor passwords reach the audit log or log files", nothing_secret_is_written_to_the_audit_log_or_the_log_files),
     ("The LDAP lookup cannot be tricked by special characters", the_ldap_lookup_cannot_be_tricked_by_special_characters),
     ("When run in the background, the mail is sent after the page answers", the_mail_goes_out_after_the_page_has_answered_when_run_in_the_background),

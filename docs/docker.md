@@ -25,11 +25,19 @@ mkdir -p secrets
 # 1. the encryption key (once; keep a copy somewhere safe)
 docker run --rm python:3.12-slim sh -c "pip -q install cryptography && \
   python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'" > secrets/secrets_key
-# 2. the first Owner password (8+ characters); delete the file after the first start
+# 2. the first Owner password (12+ characters, the app's own rules)
 printf '%s' 'choose a long password' > secrets/owner_password
 docker compose up -d --build
 docker compose ps          # STATUS shows "healthy" after about 30 seconds
+# 3. once you have signed in, empty the password file (do not delete it: Compose still
+#    mounts it, and a missing file stops the next start)
+: > secrets/owner_password
 ```
+
+To update: `git pull && docker compose up -d --build`. About once a month, also get the
+base system's security fixes: `docker compose build --pull && docker compose up -d`.
+Don't update while a sync is running. The example compose file gives a running sync
+60 seconds to finish (`stop_grace_period`).
 
 Open `https://<host>/` for the admin app and `https://<host>:8443/` for the password reset
 page. Sign in as `owner` (or the `ANYDIRECTORY_OWNER_USERNAME` you set); two-step
@@ -84,10 +92,18 @@ Put `cert.pem` (with any intermediate certificates after it) and `key.pem` in th
 `/certs` volume and restart. For example:
 
 ```bash
-docker compose cp cert.pem anydirectory:/certs/cert.pem
-docker compose cp key.pem  anydirectory:/certs/key.pem
+# the files must belong to the app's user (uid 10001), or HTTPS cannot read the key
+docker run --rm -v <project>_anydirectory-certs:/certs -v "$PWD":/src alpine \
+  sh -c "cp /src/cert.pem /src/key.pem /certs/ && chown 10001:10001 /certs/*.pem && chmod 600 /certs/key.pem"
 docker compose restart
 ```
+
+(`docker compose cp` would leave them owned by root, and the app could not read `key.pem`.)
+
+The self-signed certificate is made once. To make it again for new names, for example
+after changing `ANYDIRECTORY_HOSTNAME`, delete `cert.pem` and `key.pem` from the volume and
+restart. `ANYDIRECTORY_HOSTNAME` takes host names, one-word local names (`nas`) and IP
+addresses, comma separated.
 
 ## Going Live
 
@@ -107,8 +123,10 @@ Run `setup_secrets.py` inside the container as shown. Run on the server itself, 
 which the container does not read. Paths you enter are paths inside the container.
 
 Then switch to Live in the **Connection mode** panel at the top of **Integrations** (Owner only). No restart is needed after `setup_secrets.py`: the app reads the changed settings on the next page load. See
-[going-live.md](going-live.md). The AD connection is LDAPS; if your domain uses a private
-certificate authority, mount its certificate and point the AD settings at it.
+[going-live.md](going-live.md). The AD connection is LDAPS; if your domain uses its own
+certificate authority, copy its certificate (PEM) into `/data/keys/` and give `keys/<file name>` as the *CA certificate
+file* when `setup_secrets.py --live` asks, so the domain controller's certificate is checked
+([going-live.md](going-live.md#34-ldaps-port-636)).
 
 ## Moving an existing install into Docker
 
@@ -133,8 +151,14 @@ docker run --rm -v <project>_anydirectory-data:/data -v "$PWD":/backup alpine \
 
 - The container serves HTTPS itself with gunicorn. It is meant for an internal tool with a
   handful of administrators. Run one container per database. If you put a reverse proxy
-  in front, keep HTTPS between the proxy and the container, and remember that the login
-  lockout counts addresses as the app sees them.
+  in front, keep HTTPS between the proxy and the container. The sign-in lockout counts
+  wrong passwords per account, so a proxy doesn't change it. The audit log shows the
+  proxy's address unless you set `ANYDIRECTORY_TRUST_PROXY=true`. Only set it when a proxy
+  of your own is the only way in, because otherwise anyone could fake their address.
+  A buffering proxy in front of the reset page (8443) also protects the app from slow,
+  deliberately stalled connections.
+- Keep `USE_HTTPS=true` (the image's default). The container always serves HTTPS, and the
+  setting also marks the sign-in cookie as HTTPS-only.
 - The health check calls `https://127.0.0.1:4443/healthz` inside the container. That
   endpoint answers only `{"status": "ok"}` and needs no sign-in.
 - The image was built and tested here on Docker 29: first start in Demo mode, the

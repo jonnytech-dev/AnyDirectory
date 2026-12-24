@@ -3,10 +3,14 @@
 #   1. Make the encryption key once and keep it safe (it decrypts the settings):
 #        mkdir -p secrets
 #        docker run --rm python:3.12-slim sh -c "pip -q install cryptography && python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'" > secrets/secrets_key
-#   2. Put the first Owner password in secrets/owner_password (8+ characters).
-#      It is used only on the first start; delete the file afterwards.
+#   2. Put the first Owner password in secrets/owner_password (12+ characters, the
+#      app's own rules). It is used only on the first start. Afterwards EMPTY it
+#      (: > secrets/owner_password). Do not delete it: Compose still mounts it, and a
+#      missing file stops the next start.
 #   3. docker compose up -d --build
 #   4. Open https://<host>/ (admin) and https://<host>:8443/ (password reset).
+#   Update: git pull && docker compose up -d --build
+#   Monthly, for the base system's security fixes: docker compose build --pull && docker compose up -d
 #
 # The image contains no secrets. The database, encrypted settings, logs, logo and
 # backups are in the "anydirectory-data" volume; certificates in "anydirectory-certs".
@@ -16,8 +20,9 @@ services:
     build: .
     image: anydirectory:latest
     restart: unless-stopped
+    stop_grace_period: 60s   # lets a running sync finish before an update stops the container
     ports:
-      - "443:4443"     # admin app
+      - "443:4443"     # admin app. To offer it on one network address only: "192.168.1.20:443:4443"
       - "8443:8443"    # self-service password reset portal (HTTPS only, no admin pages)
     environment:
       SECRETS_KEY_FILE: /run/secrets/secrets_key
@@ -33,7 +38,13 @@ services:
       - anydirectory-certs:/certs
     read_only: true
     tmpfs:
-      - /tmp
+      - /tmp:size=64m,mode=1777,noexec,nosuid
+    mem_limit: 1g            # one runaway request can never take the whole server's memory
+    logging:                 # Docker's own log is kept small
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     security_opt:
       - no-new-privileges:true
     cap_drop:

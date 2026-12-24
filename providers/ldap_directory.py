@@ -106,8 +106,14 @@ class LdapProvider(DirectoryProvider):
         known = getattr(schema, 'attribute_types', None) if schema else None
         if known:
             attrs = [a for a in attrs if a in known] or ['cn']
-        conn.search(base, flt, search_scope=SUBTREE, attributes=attrs, paged_size=500)
-        return [(e.entry_dn, e.entry_attributes_as_dict) for e in conn.entries]
+        found, cookie = [], None
+        while True:                     # every page, not only the first 500
+            conn.search(base, flt, search_scope=SUBTREE, attributes=attrs, paged_size=500, paged_cookie=cookie)
+            found.extend((e.entry_dn, e.entry_attributes_as_dict) for e in conn.entries)
+            controls = (getattr(conn, 'result', None) or {}).get('controls') or {}
+            cookie = ((controls.get('1.2.840.113556.1.4.319') or {}).get('value') or {}).get('cookie')
+            if not cookie:
+                return found
 
     def test_connection(self):
         if self.demo:

@@ -11,7 +11,7 @@
     <td align="center" width="25%"><h3>4</h3>kinds of directory<br><sub>2 read and write, 2 read-only</sub></td>
     <td align="center" width="25%"><h3>0</h3>changes before you approve<br><sub>every sync is previewed first</sub></td>
     <td align="center" width="25%"><h3>2-step</h3>sign-in for everyone<br><sub>authenticator app, no exceptions</sub></td>
-    <td align="center" width="25%"><h3>14</h3>automated test suites<br><sub>run them yourself in one command</sub></td>
+    <td align="center" width="25%"><h3>17</h3>automated test suites<br><sub>run them yourself in one command</sub></td>
   </tr>
 </table>
 
@@ -72,15 +72,16 @@ with Google Workspace:
 
 | | |
 |---|---|
-| **Overview** | Your organization's name and logo, every connected directory and its status, whether AD is in sync, totals, recent activity and pending changes. |
-| **Directory** | Users, groups and OUs from every directory in one table. Search, filter, export to CSV, and add, edit or delete where the directory allows it. Add a user or group to **all directories** at once, or to one. Set passwords and change group members. |
+| **Overview** | Your organization's name and logo at the top. On the left: every connected directory with a status dot, whether AD is in sync, totals, recent sync activity and pending changes. On the right: a preview of your users, groups and OUs. |
+| **Directory** | Pick a directory on the left (or **All directories**), browse its users, groups and OUs on the right. Each person, group and OU is listed once, with a logo for every directory it is in. Search, filter, export to CSV, and add, edit or delete where the directory allows it. Add a user or group to **all directories** at once, or to one. Set passwords and change group members. |
 | **Sync with preview** | One-way sync from Google Workspace to Active Directory. Read the preview, keep anything you don't want removed, then confirm. |
-| **Integrations** | Add and test connections, see what each one can do, turn them on or off, and manage sync rules. |
+| **Integrations** | One slim row per connection (status, sync switch, **Test** and **Settings**), so a long list stays readable. On the left: Demo / Live mode, the connection check, sync status and sync rules. The connection check also checks what the AD service account is allowed to do. |
 | **Activity** | A searchable log of sign-ins, connection tests, changes, syncs and password events, with a CSV export. Passwords, codes and keys are never recorded. |
 | **Roles** | One Owner, Admins, and your own roles (such as "Help Desk") that can only do what you allow. The server checks every action, not just the buttons. |
 | **Two-step sign-in** | Everyone uses an authenticator app. Lockouts, recovery codes and automatic sign-out are built in. |
+| **Settings** | Its own side panel next to the main navigation: your profile, accounts, roles, the ignore list and branding. |
 | **Password reset page** | A separate page where staff reset their own password with a code sent to their work email. It sets the new password in Google and AD at once. |
-| **Branding** | Add your organization's name and logo. The logo replaces the AnyDirectory logo: in the side navigation, on the sign-in pages, as the browser tab icon, and on the password reset page. |
+| **Branding** | Add your organization's name and logo. The logo replaces the AnyDirectory logo: in the side navigation, on the sign-in pages, as the browser tab icon, and on the password reset page. The name is shown large on the sign-in, two-step and reset pages, and above the Overview. |
 | **Docker** | A small, locked-down image with a health check. No secrets are stored inside it. |
 
 ### Supported directories
@@ -88,11 +89,12 @@ with Google Workspace:
 | Directory | Read | Make changes | Sync |
 |---|:-:|:-:|:-:|
 | Google Workspace | ✅ | ✅ | Source |
-| Active Directory (over secure LDAPS) | ✅ | ✅ by the sync | Destination |
+| Active Directory (over secure LDAPS) | ✅ | ✅ | Destination |
 | Microsoft Entra ID | ✅ | — | — |
 | LDAP (over LDAPS or StartTLS) | ✅ | — | — |
 
-While Active Directory is the sync destination, you change people in Google Workspace and the sync carries it over
+You can add, edit and delete users, groups and OUs in Google Workspace and Active Directory straight from the
+**Directory** page, or in one go with **All directories**. The sync then keeps AD matching Google
 (passwords set in AnyDirectory go to both). Entra ID and LDAP are **view only** in this version. A directory that isn't set up shows as **Not connected**.
 The app never pretends a connection works.
 
@@ -175,7 +177,7 @@ password reset page over HTTPS.
 > - Run the admin tools **inside** the container with `docker compose exec anydirectory python ...`.
 >   A plain `python setup_secrets.py` on the server saves to the cloned folder, which the container never reads.
 > - Paths you type into AnyDirectory are paths **inside the container**, such as `keys/my-key.json`.
->   A path on your server, such as `/volume1/docker/...`, does not exist inside the container.
+>   A path on your server, such as `/opt/stacks/...`, does not exist inside the container.
 
 **1. Get the files**
 
@@ -197,7 +199,9 @@ printf '%s' 'choose-a-strong-password' > secrets/owner_password
 ```
 
 Keep a copy of `secrets/secrets_key` somewhere safe, away from the server. It unlocks your saved settings and two-step
-sign-in pairings: without it they cannot be read. The Owner password is only used on the first start.
+sign-in pairings: without it they cannot be read. The Owner password must be at least 12 characters and is only used on
+the first start. After you have signed in, empty the file with `: > secrets/owner_password`. Don't delete it, because
+Compose still expects it and the next start would fail.
 
 > Moving from GWS2AD? Do not make a new key. Put the `SECRETS_KEY` from your old `.env` in `secrets/secrets_key`,
 > do not create `owner_password`, and follow [Moving an existing install](#moving-an-existing-install-into-docker).
@@ -226,6 +230,22 @@ docker compose exec anydirectory python setup_secrets.py --live    # enter or ch
 docker compose exec anydirectory python reset_2fa.py <username>    # someone lost their authenticator
 docker compose exec anydirectory python unlock_account.py <username>
 ```
+
+**Update to a new version**
+
+```bash
+cd /path/to/anydirectory          # the folder with docker-compose.yml
+git pull
+docker compose up -d --build
+```
+
+Your settings, accounts, logo and history are in the `/data` volume, so they are kept. Press **Ctrl+F5** in the browser
+afterwards so it loads the new pages. Use `sudo docker compose` if your server needs it. About once a month, also get
+the base system's security fixes with `docker compose build --pull && docker compose up -d`.
+
+After this version's update everyone signs in once more, because sessions now end when a password or authenticator
+changes. If your own `docker-compose.yml` was copied from an older example, compare it with
+`docker-compose.example.yml`. The example now adds a memory limit, a small log size and a grace period for a running sync.
 
 Certificates, volumes, backups and upgrades are covered in [docs/docker.md](docs/docker.md).
 
@@ -268,6 +288,9 @@ docker compose exec anydirectory python setup_secrets.py --live
 ```
 
 It asks for the Google, Active Directory and email details and stores them encrypted in `/data/secrets.json.enc`.
+Answer **yes** to *Check the domain controller's certificate?* If your domain has its own certificate authority, copy
+its certificate (Base-64 PEM) into `/data/keys/` the same way as the Google key and give `keys/<file name>` as the
+*CA certificate file* ([details](docs/going-live.md#34-ldaps-port-636)).
 For the key path, type a **relative** path with the exact file name from step 1:
 
 ```
@@ -279,13 +302,15 @@ the new settings on the next page load. Passwords and keys are never typed into 
 
 ### Step 3: Check, then go live
 
-1. Sign in as the **Owner** and open **Integrations**. The **Connection mode** panel at the top lists any settings that
-   are still missing.
-2. Press **Run connection check**. It signs in to Google, AD and email and reads one item each. It changes nothing.
+1. Sign in as the **Owner** and open **Integrations**. The **Connection mode** panel on the left says how many settings
+   are still missing; click that line to see which.
+2. Press **Run connection check**. It signs in to Google, AD and email and reads one item each, and checks what the AD
+   service account is allowed to do (create users, groups and OUs, reset passwords, **Unexpire Password**), and whether
+   the domain controller's certificate is checked. It changes nothing. A missing right is listed by name, with what to grant.
 3. Press **Go Live** and enter your 6-digit code. Live only turns on if every check passes; otherwise the app stays in
    Demo and says what failed. Live needs the Google, Active Directory **and** email settings.
 4. Optional: add Microsoft Entra ID, LDAP or more domains with **Add integration**
-   ([docs/integrations.md](docs/integrations.md)). Press **Test connection** on each card; an added connection must
+   ([docs/integrations.md](docs/integrations.md)). Press **Test** on its row; an added connection must
    pass it before it can sync.
 
 ### Moving an existing install into Docker
@@ -326,6 +351,11 @@ To copy only the settings file into a running container, back up the current one
 | Log says `secrets.json.enc changed but could not be read` | The file was made with a different key. The app keeps the old settings. Use the key from the `.env` it came with |
 | `unauthorized_client` | Domain-wide delegation is missing, has the wrong Client ID, or a scope is missing |
 | `invalid_grant` | The admin email the service account acts as is not a super admin, or is suspended |
+| Creating a user fails at `Password never expires` / `insufficientAccessRights` | The AD service account needs **Unexpire Password** on the domain object itself, not the OU: `dsacls "DC=corp,DC=example,DC=com" /G "CORP\svc_account:CA;Unexpire Password"` on a domain controller. The connection check lists it |
+| `socket sending error EOF` after the app sat idle | Fixed: the domain controller closed an idle connection and the app now reconnects by itself. Update to the latest version |
+| Integrations still show the old layout after an update | Press Ctrl+F5 to load the new page scripts and styles |
+| `certificate verify failed` | Certificate checking is on and the domain controller's certificate is not trusted. Give your domain's CA certificate as the *CA certificate file* in `setup_secrets.py --live`, and use the DC's full host name |
+| "Only the Owner can change or delete administrator accounts" | That account is a Google or AD administrator. Only the Owner can change it |
 
 More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -354,12 +384,20 @@ emailed to the person or shown to you once, and never saved in the logs. The app
 
 ## Security
 
-- **Two-step sign-in for everyone**, with lockouts after failed attempts and automatic sign-out.
+- **Two-step sign-in for everyone**, with lockouts after failed attempts and automatic sign-out (15 minutes idle,
+  12 hours at most). A new password or authenticator signs that account out everywhere else, and guesses sent in
+  parallel are all counted.
 - **Settings are encrypted** on disk. Passwords and keys are typed on the server, never into the web page, and are
   never shown again.
-- **The server checks every permission.** Hiding a button is never the only protection.
+- **The server checks every permission.** Hiding a button is never the only protection. A test reads every route
+  in the app and checks that each one needs a sign-in, a form token and the right permission.
+- **Directory administrators are protected.** Google super and delegated admins and AD admin accounts and groups can
+  be changed or deleted only by the Owner, and the self-service reset page refuses them.
+- **Certificates are checked** on email and on the AD connection, so a fake server cannot collect passwords. Older
+  installs: run `setup_secrets.py --live` once and answer **yes** to *Check the domain controller's certificate?*
 - **Nothing sensitive is logged.** The activity log never stores passwords, codes or keys.
-- **Strict browser protections:** HTTPS in production, a content security policy, and no embedding in other sites.
+- **Strict browser protections:** HTTPS in production, a content security policy, no embedding in other sites, no
+  caching of directory data, and requests over 4 MB refused.
 - **The password reset page runs on its own port** and can't reach the admin app.
 
 Full details and known limits are in [docs/security.md](docs/security.md). To report a problem, see [SECURITY.md](SECURITY.md).
@@ -428,8 +466,10 @@ docs/                  guides and screenshots
 python tests/run_all.py
 ```
 
-Fourteen suites cover sign-in, two-step verification, lockouts, roles and permissions, Demo and Live mode, the sync,
-the password reset page, branding, integrations and the security headers. They run against a throwaway copy of the
+Seventeen suites cover sign-in, two-step verification, lockouts, roles and permissions, Demo and Live mode, the sync,
+the password reset page, branding, integrations, the AD connection and permission check, and the security headers.
+`test_security_sweep.py` reads every route from the app and checks that each one needs a sign-in, a form token and the
+right permission, so a new route cannot quietly skip a protection. They run against a throwaway copy of the
 app, never a real directory. See [docs/testing.md](docs/testing.md).
 
 ## Contributing

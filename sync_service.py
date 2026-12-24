@@ -10,6 +10,7 @@ with the trigger_sync permission (checked by the route). Only one run per
 rule at a time; a second request while one runs is refused, not queued.
 """
 import threading
+import time
 from datetime import datetime
 
 import integrations
@@ -54,11 +55,45 @@ def summarize(preview):
     }
 
 
+# The Overview and Integrations pages ask for the health on every load. Comparing
+# two directories reads all of both (one Google call per group), so an answer is
+# kept this long, and never past any change: a write, a sync, the ignore list,
+# Demo/Live, or the rule itself (see _health_stamp).
+HEALTH_SECONDS = 30
+_health = {}
+_health_lock = threading.Lock()
+
+
+def _health_stamp(rule):
+    from database import db, IgnoredSyncItem
+    kept = db.session.query(db.func.count(IgnoredSyncItem.id), db.func.max(IgnoredSyncItem.id)) \
+        .filter(IgnoredSyncItem.rule_id == rule.id).one()
+    import mode
+    return (integrations.generation(), mode.get_mode(), tuple(kept), rule.enabled, rule.source_id,
+            rule.destination_id, rule.objects, rule.last_run_at, rule.last_run_status)
+
+
 def health(rule):
     """
-    The state of one rule, checked live (a read-only comparison, nothing changes):
+    The state of one rule (a read-only comparison, nothing changes):
     in_sync | out_of_sync | syncing | failed | unknown | not_runnable
     """
+    if is_running(rule.id):
+        return _health_now(rule)
+    stamp = _health_stamp(rule)
+    now = time.time()
+    with _health_lock:
+        hit = _health.get(rule.id)
+        if hit and hit[0] > now and hit[1] == stamp:
+            return dict(hit[2])
+    result = _health_now(rule)
+    if result.get('state') != 'syncing':
+        with _health_lock:
+            _health[rule.id] = (now + HEALTH_SECONDS, stamp, result)
+    return dict(result)
+
+
+def _health_now(rule):
     checked = datetime.utcnow().isoformat() + 'Z'
     base = {'rule_id': rule.id, 'rule_name': rule.name, 'checked_at': checked}
     if is_running(rule.id):

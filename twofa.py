@@ -270,6 +270,11 @@ def current_pairing_secret(admin, now=None):
     return decrypt_secret(admin.totp_pending_secret)
 
 
+def _end_sessions(admin):
+    """Signs the account out everywhere (same as Admin.end_sessions; works on any object with the field)"""
+    admin.session_epoch = (getattr(admin, 'session_epoch', 0) or 0) + 1
+
+
 def finish_pairing(admin, code, now=None):
     """
     Confirms the person's code against the pending secret and makes it the
@@ -285,6 +290,8 @@ def finish_pairing(admin, code, now=None):
         return None
 
     first_time = not admin.two_factor_enabled
+    if not first_time:
+        _end_sessions(admin)      # a new device: sessions made with the old one end (the caller signs this one in again)
     admin.totp_secret = admin.totp_pending_secret
     admin.totp_pending_secret = None
     admin.totp_pending_at = None
@@ -308,6 +315,7 @@ def regenerate_recovery_codes(admin):
 
 def reset(admin):
     """Removes two-step verification completely (the person sets it up again at next sign-in)."""
+    _end_sessions(admin)
     admin.totp_secret = None
     admin.totp_pending_secret = None
     admin.totp_pending_at = None

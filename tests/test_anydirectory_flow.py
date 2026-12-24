@@ -525,7 +525,9 @@ def every_admin_answer_has_security_headers():
 
 def inline_scripts_carry_the_nonce_and_no_inline_handlers_remain():
     # the sign-in page's own script runs only because it carries this answer's nonce
-    env.client.get('/logout')
+    with env.client.session_transaction() as s:
+        token = s.get('_csrf', '')
+    env.client.get('/logout', query_string={'t': token})
     r = env.client.get('/login')
     nonce = re.search(r"'nonce-([^']+)'", r.headers['Content-Security-Policy']).group(1)
     scripts = re.findall(r'<script([^>]*)>', r.get_data(as_text=True))

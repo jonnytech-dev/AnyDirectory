@@ -40,6 +40,9 @@ class Admin(db.Model):
     # account can take an old name back, but nobody else can)
     login_failed_attempts = db.Column(db.Integer, default=0, nullable=False, server_default=db.text('0'))
     login_locked_until = db.Column(db.DateTime, nullable=True)
+    # Raised to end every signed-in session of this account (see auth.py): a new
+    # password, a two-step reset or new device, deactivation or reactivation.
+    session_epoch = db.Column(db.Integer, default=0, nullable=False, server_default=db.text('0'))
     former_usernames = db.Column(db.Text, nullable=True)           # JSON list
     
     # Admin-only switches. OFF when the account is made; only the Owner can turn them on.
@@ -67,8 +70,13 @@ class Admin(db.Model):
         return bool(self.totp_enabled and self.totp_secret)
     
     def set_password(self, password):
-        """Hash and set password"""
+        """Hash and set password. Every session signed in with the old password ends."""
         self.password_hash = generate_password_hash(password, method='pbkdf2:sha256')
+        self.end_sessions()
+
+    def end_sessions(self):
+        """Sign this account out everywhere: sessions made before this stop working (auth.get_current_user)"""
+        self.session_epoch = (self.session_epoch or 0) + 1
     
     def check_password(self, password):
         """Verify password"""
@@ -198,12 +206,23 @@ class AuditLog(db.Model):
                    integration_id=None, rule_id=None):
         """Create an audit log entry (database row + a durable log file)"""
         details = AuditLog.redact(details) if details else details
+        # SQLite does not enforce the column lengths, so a huge typed username
+        # could otherwise fill the disk. Cut every field to its column's size.
+        admin_username = str(admin_username or '')[:80]
+        action = str(action or '')[:50]
+        target = str(target or '')[:255]
+        status = str(status or '')[:20]
+        source = str(source)[:120] if source else source
+        text = json.dumps(details, default=str) if details else None
+        if text and len(text) > 20000:
+            details = {'note': 'details too long to keep', 'length': len(text)}
+            text = json.dumps(details)
         log = AuditLog(
             admin_username=admin_username,
             action=action,
             target=target,
             status=status,
-            details=json.dumps(details) if details else None,
+            details=text,
             source=source,
             integration_id=integration_id,
             rule_id=rule_id,
@@ -493,6 +512,8 @@ def _add_missing_admin_columns():
         'login_failed_attempts': 'INTEGER NOT NULL DEFAULT 0',
         'login_locked_until': 'DATETIME',
         'former_usernames': 'TEXT',
+        # Ending other sessions
+        'session_epoch': 'INTEGER NOT NULL DEFAULT 0',
     }
     existing = {c['name'] for c in inspect(db.engine).get_columns('admins')}
     missing = {name: ddl for name, ddl in wanted.items() if name not in existing}

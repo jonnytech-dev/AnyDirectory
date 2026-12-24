@@ -86,12 +86,19 @@ class ActiveDirectoryProvider(DirectoryProvider):
 
     def tls_verified(self):
         """False while LDAPS certificates are not checked (the default integration's GWS2AD default)"""
-        if self.demo and self.integration.config_source == 'legacy':
-            return None
-        try:
-            cfg = self.connector().cfg
-        except Exception:
-            return None
+        if self.demo:
+            if self.integration.config_source == 'legacy':
+                return None
+            try:
+                cfg = self.connector().cfg             # sample data: nothing is contacted
+            except Exception:
+                return None
+        elif self.integration.config_source == 'legacy':
+            import config                              # read the settings; never connect just to look
+            cfg = config.AD_CONFIG
+        else:
+            c = self.integration.config
+            cfg = {'tls_validate': c.get('tls_validate', True), 'tls_ca_file': c.get('tls_ca_file')}
         return bool(cfg.get('tls_validate') or cfg.get('tls_ca_file'))
 
     # ---- read

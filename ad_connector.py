@@ -8,6 +8,7 @@ Handles all AD operations: read users/groups, create, update, delete.
 from ldap3 import Server, Connection, ALL, MODIFY_REPLACE, MODIFY_ADD, MODIFY_DELETE, SUBTREE, LEVEL, BASE
 from ldap3.utils.conv import escape_filter_chars
 from config import AD_CONFIG
+import os
 import secrets
 import string
 import re
@@ -78,18 +79,22 @@ class ADConnector:
     
     def _tls(self):
         """
-        Certificate checking for LDAPS. New integrations check the domain
-        controller's certificate by default (optionally against a CA file).
-        The default integration keeps GWS2AD's behavior unless tls_validate
-        or tls_ca_file is set, so existing installs keep working; the
-        Integrations page shows a warning while it is off.
+        Certificate checking for LDAPS. Integrations added on the Integrations page
+        check the domain controller's certificate by default. The default integration
+        checks it once `setup_secrets.py --live` has turned it on (ad_tls_validate,
+        optionally with ad_tls_ca_file, your domain's CA certificate). Installs made
+        before that setting existed keep working unchecked, and the Integrations page
+        shows a warning until it is turned on.
         """
         import ssl
         from ldap3 import Tls
-        if self.cfg.get('tls_validate') or self.cfg.get('tls_ca_file'):
-            return Tls(validate=ssl.CERT_REQUIRED, version=ssl.PROTOCOL_TLS_CLIENT,
-                       ca_certs_file=self.cfg.get('tls_ca_file') or None)
-        return None
+        ca_file = self.cfg.get('tls_ca_file') or None
+        if self.cfg.get('tls_validate') or ca_file:
+            if ca_file and not os.path.isfile(ca_file):
+                raise Exception(f"The CA certificate file for checking the domain controller's certificate was not found: {ca_file}")
+            return Tls(validate=ssl.CERT_REQUIRED, version=ssl.PROTOCOL_TLS_CLIENT, ca_certs_file=ca_file)
+        # Not checked (an older install that has not turned it on). Said plainly, not left to ldap3's default.
+        return Tls(validate=ssl.CERT_NONE, version=ssl.PROTOCOL_TLS_CLIENT)
 
     def _connect(self):
         """Connect to Active Directory over LDAPS"""
@@ -205,6 +210,61 @@ class ADConnector:
     def has_user(self, email):
         """True if an account with this email (or user principal name) exists under the base DN. One look, no retries."""
         return self._find_user_dn(email, retries=1) is not None
+
+    # Built-in groups whose members administer the domain or its computers
+    PROTECTED_GROUPS = {
+        'domain admins', 'enterprise admins', 'schema admins', 'administrators', 'account operators',
+        'backup operators', 'server operators', 'print operators', 'group policy creator owners', 'dnsadmins',
+        'key admins', 'enterprise key admins', 'domain controllers', 'read-only domain controllers',
+        'enterprise read-only domain controllers', 'cert publishers', 'replicator',
+    }
+
+    @classmethod
+    def is_protected_name(cls, name):
+        """A built-in admin group's name, however it is spaced or capitalized ("Domain Admins", "DomainAdmins")"""
+        squash = re.sub(r'[\s_-]+', '', str(name or '')).lower()
+        return bool(squash) and squash in {g.replace(' ', '') for g in cls.PROTECTED_GROUPS}
+
+    @staticmethod
+    def _cn(dn):
+        first = str(dn or '').split(',', 1)[0]
+        return first.split('=', 1)[1].strip().lower() if '=' in first else ''
+
+    def is_protected_user(self, email):
+        """
+        True for an administrator account: adminCount=1 (AD sets it on members of the
+        protected groups, nested ones included) or a direct member of a built-in admin
+        group. False if there is no such account. Raises if AD cannot be read, so a
+        caller fails closed.
+        """
+        safe = escape_filter_chars(email or '')
+        self.ensure_alive()
+        self.conn.search(self.cfg['base_dn'], f'(|(mail={safe})(userPrincipalName={safe}))',
+                         search_scope=SUBTREE, attributes=['adminCount', 'memberOf'])
+        for entry in self.conn.entries:
+            attrs = entry.entry_attributes_as_dict
+            if str((attrs.get('adminCount') or [0])[0]) == '1':
+                return True
+            if any(self.is_protected_name(self._cn(g)) for g in attrs.get('memberOf') or []):
+                return True
+        return False
+
+    def is_protected_group(self, sam_name):
+        """True for a built-in admin group, a group AD protects (adminCount=1) or a critical system object."""
+        if self.is_protected_name(sam_name):
+            return True
+        self.ensure_alive()
+        self.conn.search(self.cfg['base_dn'], f'(sAMAccountName={escape_filter_chars(sam_name or "")})',
+                         search_scope=SUBTREE, attributes=['adminCount', 'isCriticalSystemObject', 'cn'])
+        for entry in self.conn.entries:
+            attrs = entry.entry_attributes_as_dict
+            if str((attrs.get('adminCount') or [0])[0]) == '1':
+                return True
+            if str((attrs.get('isCriticalSystemObject') or [''])[0]).upper() == 'TRUE':
+                return True
+            if self.is_protected_name((attrs.get('cn') or [''])[0]):
+                return True
+        return False
 
     def _escape_dn_value(self, value):
         """
@@ -359,6 +419,26 @@ class ADConnector:
             return parent_dn, error
         return self._ensure_ou_exists(self.cfg['users_ou_name'], parent_dn)
     
+    PAGE_SIZE = 500
+    _PAGED_RESULTS = '1.2.840.113556.1.4.319'
+
+    def _search_all(self, base, flt, attributes, scope=None):
+        """
+        Every matching entry, page by page. A plain search stops at the domain
+        controller's MaxPageSize (1000 by default), which would make a large
+        directory look smaller than it is and the sync try to create people who exist.
+        """
+        from ldap3 import SUBTREE
+        entries, cookie = [], None
+        while True:
+            self.conn.search(base, flt, search_scope=scope or SUBTREE, attributes=attributes,
+                             paged_size=self.PAGE_SIZE, paged_cookie=cookie)
+            entries.extend(self.conn.entries)
+            controls = (getattr(self.conn, 'result', None) or {}).get('controls') or {}
+            cookie = ((controls.get(self._PAGED_RESULTS) or {}).get('value') or {}).get('cookie')
+            if not cookie:
+                return entries
+
     def get_all_users(self):
         """
         Fetch all users from Active Directory.
@@ -366,14 +446,13 @@ class ADConnector:
         """
         try:
             users = []
-            self.conn.search(
+            found = self._search_all(
                 self.cfg['base_dn'],
                 '(&(objectCategory=person)(objectClass=user))',
-                search_scope=SUBTREE,
-                attributes=['mail', 'userPrincipalName', 'givenName', 'sn', 'displayName', 'sAMAccountName', 'userAccountControl']
+                ['mail', 'userPrincipalName', 'givenName', 'sn', 'displayName', 'sAMAccountName', 'userAccountControl']
             )
-            
-            for entry in self.conn.entries:
+
+            for entry in found:
                 # Some AD users (especially ones created manually in ADUC)
                 # have userPrincipalName set but never had the separate
                 # 'mail' attribute filled in. Fall back to UPN so those
@@ -406,14 +485,13 @@ class ADConnector:
         """
         try:
             groups = []
-            self.conn.search(
+            found = self._search_all(
                 self.cfg['base_dn'],
                 '(objectClass=group)',
-                search_scope=SUBTREE,
-                attributes=['sAMAccountName', 'description', 'mail', 'member']
+                ['sAMAccountName', 'description', 'mail', 'member']
             )
-            
-            for entry in self.conn.entries:
+
+            for entry in found:
                 groups.append({
                     'samAccountName': str(entry.sAMAccountName.value or ''),
                     'description': str(entry.description.value or '') if entry.description else '',
@@ -434,13 +512,8 @@ class ADConnector:
         Returns a set of DNs, lowercased for case-insensitive comparison.
         """
         try:
-            self.conn.search(
-                self.cfg['base_dn'],
-                '(objectClass=organizationalUnit)',
-                search_scope=SUBTREE,
-                attributes=['distinguishedName']
-            )
-            return {entry.entry_dn.strip().lower() for entry in self.conn.entries}
+            found = self._search_all(self.cfg['base_dn'], '(objectClass=organizationalUnit)', ['distinguishedName'])
+            return {entry.entry_dn.strip().lower() for entry in found}
         except Exception as e:
             raise Exception(f"Failed to fetch organizational units from Active Directory: {e}")
     
@@ -451,13 +524,8 @@ class ADConnector:
         Read-only.
         """
         try:
-            self.conn.search(
-                self.cfg['base_dn'],
-                '(objectClass=organizationalUnit)',
-                search_scope=SUBTREE,
-                attributes=['distinguishedName']
-            )
-            return [entry.entry_dn.strip() for entry in self.conn.entries]
+            found = self._search_all(self.cfg['base_dn'], '(objectClass=organizationalUnit)', ['distinguishedName'])
+            return [entry.entry_dn.strip() for entry in found]
         except Exception as e:
             raise Exception(f"Failed to list organizational units from Active Directory: {e}")
 

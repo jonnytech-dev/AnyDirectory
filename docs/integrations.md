@@ -123,6 +123,7 @@ All under `/api/v2/`, signed in, with the `X-CSRF-Token` header on every write.
 |---|---|---|
 | `GET provider-types` | anyone signed in | The providers, their fields (no values) and permissions |
 | `GET integrations` | anyone signed in | Integrations and rules. Settings only for the Owner; secrets never |
+| `GET integrations/<id>` | anyone signed in | One integration, same rules as the list |
 | `POST integrations` | Owner + code | Add `{provider, name, config, code}`. The provider must be one of the listed keys |
 | `PUT / DELETE integrations/<id>` | Owner + code | Change or remove |
 | `POST integrations/<id>/test` | Owner, Admin | Read-only connection test |
@@ -130,7 +131,9 @@ All under `/api/v2/`, signed in, with the `X-CSRF-Token` header on every write.
 | `POST / PUT / DELETE rules[/<id>]` | Owner + code | Sync rules |
 | `GET sync/health` | anyone signed in | In sync / Out of sync / Syncing / Sync failed / Unknown per rule |
 | `GET directory/summary`, `directory/<users\|groups\|ous>` | anyone signed in | Combined lists, with the provider on each row |
-| `POST / PUT / DELETE directory/<id>/<kind>[/<object>]` | by permission | Writes, checked against the permission, the provider's capabilities and the sync-destination block |
+| `GET directory/<id>/capabilities`, `directory/<id>/org-units`, `directory/<id>/groups/<group>/members` | anyone signed in | What one integration can do, its OUs, one group's members |
+| `POST / PUT / DELETE directory/<id>/<kind>[/<object>]` | by permission | Writes, checked against the permission, the provider's capabilities and the sync-destination block. Directory administrator accounts: Owner only |
+| `POST directory/many/<kind>` | by permission | Create one user or group in several integrations at once; reports each result |
 | `GET directory/export.csv` | Owner, Admin | Directory export (audited) |
 | `GET activity`, `activity/<id>`, `activity/export.csv` | View activity | The audit log (secrets removed; the export has no details column and is safe to open in a spreadsheet) |
 
@@ -164,4 +167,3 @@ for it.
 - More than one source per destination (merge rules), and other conflict policies.
 - Bulk actions on the Directory page.
 - Org unit changes in Google Workspace (needs the full `orgunit` scope).
-- A Content-Security-Policy for the admin app (the reset page already has a strict one).
