@@ -1,19 +1,30 @@
 {% extends "base.html" %}
 
+{% from "_ad_mark.html" import icon %}
 {% block title %}Settings - {{ app_name }}{% endblock %}
+{% block body_class %}has-subnav{% endblock %}
+
+{# A second panel beside the side navigation, with the Settings sections. On phones it is a row of tabs. #}
+{% block subnav %}
+<nav class="subnav" aria-label="Settings sections">
+    <p class="subnav-title">Settings</p>
+    {% for key, endpoint, label, ic, shown in [
+        ('profile', 'settings_profile', 'Profile', 'user', True),
+        ('accounts', 'settings_accounts', 'Accounts', 'users', caps.see_accounts),
+        ('roles', 'settings_roles', 'Roles', 'shield', caps.manage_roles),
+        ('ignored', 'settings_ignored', 'Ignore list', 'eye-off', caps.see_ignored),
+        ('branding', 'settings_branding', 'Branding', 'edit', caps.manage_branding),
+    ] if shown %}
+    <a href="{{ url_for(endpoint) }}" class="subnav-link{% if tab == key %} active{% endif %}"{% if tab == key %} aria-current="page"{% endif %}>{{ icon(ic, 'i') }}<span>{{ label }}</span></a>
+    {% endfor %}
+</nav>
+{% endblock %}
 
 {% block content %}
 <div class="container settings">
     <h1 class="page-title">Settings</h1>
     <p class="page-subtitle">Your profile{% if caps.see_accounts %}, the accounts that use {{ app_name }}{% endif %}{% if caps.manage_roles %}, roles{% endif %}{% if caps.see_ignored %}, the ignore list{% endif %}{% if caps.manage_branding %}, your logo and organization name{% endif %}. Directory connections, sync rules{% if caps.manage_connection %} and the Demo / Live switch{% endif %} are on the Integrations page.</p>
 
-    <nav class="settings-tabs" aria-label="Settings sections">
-        <a href="{{ url_for('settings_profile') }}" class="{% if tab == 'profile' %}active{% endif %}">Profile</a>
-        {% if caps.see_accounts %}<a href="{{ url_for('settings_accounts') }}" class="{% if tab == 'accounts' %}active{% endif %}">Accounts</a>{% endif %}
-        {% if caps.manage_roles %}<a href="{{ url_for('settings_roles') }}" class="{% if tab == 'roles' %}active{% endif %}">Roles</a>{% endif %}
-        {% if caps.see_ignored %}<a href="{{ url_for('settings_ignored') }}" class="{% if tab == 'ignored' %}active{% endif %}">Ignore list</a>{% endif %}
-        {% if caps.manage_branding %}<a href="{{ url_for('settings_branding') }}" class="{% if tab == 'branding' %}active{% endif %}">Branding</a>{% endif %}
-    </nav>
 
     {% if notice %}
         <div class="alert alert-{{ notice[0] }}"><div>{{ notice[1] }}</div></div>

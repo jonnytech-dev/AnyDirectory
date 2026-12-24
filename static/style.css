@@ -137,6 +137,31 @@ body.has-sidenav { padding-left: var(--side-w); }
 .side-account > summary { padding: .2rem; }
 .side-account .menu-panel { left: calc(100% + 10px); right: auto; top: auto; bottom: 0; }
 
+/* Second panel beside the side navigation (Settings sections) */
+:root { --subnav-w: 230px; }
+body.has-sidenav.has-subnav { padding-left: calc(var(--side-w) + var(--subnav-w)); }
+.subnav {
+    position: fixed; top: 0; bottom: 0; left: var(--side-w); z-index: 40;
+    width: var(--subnav-w);
+    display: flex; flex-direction: column; gap: .2rem;
+    padding: 1.6rem .85rem 1rem;
+    background: var(--surface);
+    border-right: 1px solid var(--border);
+    overflow-y: auto;
+}
+.subnav-title { margin: 0 0 .9rem .7rem; color: var(--fg-3); font-size: .74rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; }
+.subnav-link {
+    position: relative;
+    display: flex; align-items: center; gap: .7rem;
+    padding: .6rem .7rem; border-radius: var(--radius-sm);
+    color: var(--fg-2); font-size: .95rem; text-decoration: none;
+}
+.subnav-link .i { color: var(--fg-3); }
+.subnav-link:hover { color: var(--fg); background: var(--surface-2); text-decoration: none; }
+.subnav-link.active { color: var(--fg); background: var(--surface-3); font-weight: 600; }
+.subnav-link.active .i { color: var(--coral); }
+.subnav-link.active::before { content: ''; position: absolute; left: -.85rem; top: 8px; bottom: 8px; width: 3px; border-radius: 0 3px 3px 0; background: var(--grad); }
+
 /* ---------------------------------------------------------------------
    Top bar (signed out only): logo and Sign in
    --------------------------------------------------------------------- */
@@ -642,11 +667,6 @@ dialog.dlg::backdrop { background: rgba(5, 7, 8, .66); }
 
 .settings .page-title, .page-title { font-size: 2.15rem; font-weight: 600; letter-spacing: -0.02em; margin-bottom: .3rem; }
 .page-subtitle { color: var(--fg-2); margin-bottom: 1.4rem; max-width: 80ch; }
-.settings-tabs { display: flex; gap: .25rem; border-bottom: 1px solid var(--border); margin-bottom: 1.5rem; overflow-x: auto; scrollbar-width: none; }
-.settings-tabs a { position: relative; padding: .55rem 1rem .8rem; color: var(--fg-2); white-space: nowrap; text-decoration: none; }
-.settings-tabs a:hover { color: var(--fg); }
-.settings-tabs a.active { color: var(--fg); font-weight: 600; }
-.settings-tabs a.active::after { content: ''; position: absolute; left: .55rem; right: .55rem; bottom: -1px; height: 3px; border-radius: 3px; background: var(--grad); }
 .settings-lead { color: var(--fg-2); }
 .settings-narrow { max-width: 760px; }
 .settings-wide { max-width: none; }
@@ -886,6 +906,9 @@ body.auth { background: radial-gradient(1200px 600px at 50% -10%, rgba(255,113,1
     .metric .i { width: 32px; height: 32px; }
     .ov-side { grid-template-columns: minmax(0, 1fr); }
 }
+@media (max-width: 960px) {
+    :root { --subnav-w: 190px; }
+}
 @media (max-width: 720px) {
     .brand-org { display: none; }
     .ad-logo { height: 28px; }
@@ -932,6 +955,18 @@ body.auth { background: radial-gradient(1200px 600px at 50% -10%, rgba(255,113,1
         border-right: 0; border-top: 1px solid var(--border);
     }
     .side-brand { display: none; }
+    /* The Settings panel becomes a row of tabs above the page */
+    body.has-sidenav.has-subnav { padding-left: 0; }
+    .subnav {
+        position: static; width: auto; flex-direction: row; gap: .25rem;
+        padding: .6rem .75rem 0; overflow-x: auto; overflow-y: visible; scrollbar-width: none;
+        background: transparent; border-right: 0; border-bottom: 1px solid var(--border);
+    }
+    .subnav::-webkit-scrollbar { display: none; }
+    .subnav-title { display: none; }
+    .subnav-link { flex: none; padding: .5rem .8rem .7rem; border-radius: 0; background: none !important; }
+    .subnav-link .i { display: none; }
+    .subnav-link.active::before { left: .5rem; right: .5rem; top: auto; bottom: -1px; width: auto; height: 3px; border-radius: 3px; }
     .side-links, .side-bottom { flex-direction: row; gap: 0; margin: 0; }
     .side-links { flex: 4; justify-content: space-around; }
     .side-bottom { flex: 3; justify-content: space-around; }

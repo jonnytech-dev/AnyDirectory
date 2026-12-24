@@ -49,7 +49,8 @@ def an_empty_list_says_so():
     reset()
     html = page()
     assert 'Nothing is ignored' in html and 'id="ignoreTable"' not in html
-    assert 'href="/settings/ignored"' in html and '>Ignore list</a>' in html      # the tab
+    nav = html.split('<nav class="subnav"')[1].split('</nav>')[0]            # the Settings panel
+    assert 'href="/settings/ignored" class="subnav-link active" aria-current="page"' in nav and '<span>Ignore list</span>' in nav
 
 
 def items_show_with_type_who_and_when():
