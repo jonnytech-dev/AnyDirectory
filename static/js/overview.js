@@ -105,7 +105,7 @@
         const body = $('dirBody');
         head(state.kind);
         $('dirSearch').placeholder = PLACEHOLDER[state.kind];
-        const qs = new URLSearchParams({ integration: state.integration, q: state.q, per_page: 7 });
+        const qs = new URLSearchParams({ integration: state.integration, q: state.q, per_page: 12 });
         try {
             const d = await api('GET', `/api/v2/directory/${state.kind}?${qs}`);
             const bad = d.sources.filter(s => s.error && s.supported);

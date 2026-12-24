@@ -15,91 +15,103 @@
         </div>
     </div>
 
-    {% if mode_panel %}
-    <section class="panel mode-panel {{ '' if demo_mode else 'is-live' }}" id="connection-mode" aria-labelledby="modeTitle">
-        {% if mode_panel.notice %}<div class="alert alert-{{ mode_panel.notice[0] }}"><div>{{ mode_panel.notice[1] }}</div></div>{% endif %}
-        {% if mode_panel.error %}<div class="alert alert-error"><div class="alert-icon">⚠</div><div>{{ mode_panel.error }}</div></div>{% endif %}
-        <div class="mode-head">
-            <div>
-                <h2 id="modeTitle">Connection mode: <span class="pill {{ 's-off' if demo_mode else 's-ok' }}">{{ 'Demo' if demo_mode else 'Live' }}</span></h2>
-                <p class="muted">
-                {% if demo_mode %}
-                    Every integration on this page shows <strong>sample data</strong>, including ones you added with your own settings.
-                    Nothing is sent to Google, Active Directory or Entra ID, and no email is sent. Go Live to use your real settings.
-                {% else %}
-                    Integrations use your real settings. Syncs and edits change your real directories.
-                {% endif %}
-                </p>
+    <div class="ov-layout int-layout">
+    {# Left: the connection mode, sync status and sync rules. Right: the connected directories #}
+    <aside class="ov-left">
+        {% if mode_panel %}
+        <section class="panel mode-panel {{ '' if demo_mode else 'is-live' }}" id="connection-mode" aria-labelledby="modeTitle">
+            {% if mode_panel.notice %}<div class="alert alert-{{ mode_panel.notice[0] }}"><div>{{ mode_panel.notice[1] }}</div></div>{% endif %}
+            {% if mode_panel.error %}<div class="alert alert-error"><div class="alert-icon">⚠</div><div>{{ mode_panel.error }}</div></div>{% endif %}
+            <div class="mode-head">
+                <div>
+                    <h2 id="modeTitle">Connection mode: <span class="pill {{ 's-off' if demo_mode else 's-ok' }}">{{ 'Demo' if demo_mode else 'Live' }}</span></h2>
+                    <p class="muted">
+                    {% if demo_mode %}
+                        Every integration on this page shows <strong>sample data</strong>, including ones you added with your own settings.
+                        Nothing is sent to Google, Active Directory or Entra ID, and no email is sent. Go Live to use your real settings.
+                    {% else %}
+                        Integrations use your real settings. Syncs and edits change your real directories.
+                    {% endif %}
+                    </p>
+                </div>
             </div>
-        </div>
 
-        {% if mode_panel.results %}
-        <ul class="info-list">
-            {% for name, ok, message in mode_panel.results %}
-            <li><strong>{{ '✔' if ok else '✖' }} {{ name }}:</strong> {{ message }}</li>
-            {% endfor %}
-        </ul>
-        {% endif %}
+            {% if mode_panel.results %}
+            <ul class="info-list">
+                {% for name, ok, message in mode_panel.results %}
+                <li><strong>{{ '✔' if ok else '✖' }} {{ name }}:</strong> {{ message }}</li>
+                {% endfor %}
+            </ul>
+            {% endif %}
 
-        {% if mode_panel.missing %}
-            <p class="muted">These settings for the default connections are not saved yet, so Live mode cannot be turned on:</p>
-            <ul class="info-list">{% for name in mode_panel.missing %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
-            <p class="field-hint">Save them on the server with <code>python setup_secrets.py --live</code>
-            (in Docker: <code>docker compose exec anydirectory python setup_secrets.py --live</code>), then reload this page.
-            No restart is needed. Passwords and keys are never typed into this web page.</p>
-        {% else %}
-            <form method="POST" action="{{ url_for('settings_connection_test') }}" class="mode-row">
+            {% if mode_panel.missing %}
+                <details class="missing-settings">
+                    <summary>{{ mode_panel.missing|length }} setting{{ '' if mode_panel.missing|length == 1 else 's' }} for the default connections are not saved yet, so Live mode cannot be turned on</summary>
+                    <ul class="info-list">{% for name in mode_panel.missing %}<li><code>{{ name }}</code></li>{% endfor %}</ul>
+                    <p class="field-hint">Save them on the server with <code>python setup_secrets.py --live</code>
+                    (in Docker: <code>docker compose exec anydirectory python setup_secrets.py --live</code>), then reload this page.
+                    No restart is needed. Passwords and keys are never typed into this web page.</p>
+                </details>
+            {% else %}
+                <form method="POST" action="{{ url_for('settings_connection_test') }}" class="mode-row">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div><strong>Check the saved settings</strong>
+                        <p class="field-hint">Signs in to Google Workspace, Active Directory and email, reads one item, and checks what the AD service account is allowed to do. It changes nothing.</p></div>
+                    <button type="submit" class="btn">Run connection check</button>
+                </form>
+            {% endif %}
+
+            <form method="POST" action="{{ url_for('settings_connection_mode') }}" class="mode-row" autocomplete="off"
+                  data-confirm="{{ 'Turn on Live mode? Syncs and edits will change your real systems.' if demo_mode else 'Go back to Demo mode with sample data?' }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <div><strong>Check the saved settings</strong>
-                    <p class="field-hint">Signs in to Google Workspace, Active Directory and email, reads one item, and checks what the AD service account is allowed to do. It changes nothing.</p></div>
-                <button type="submit" class="btn">Run connection check</button>
+                <input type="hidden" name="mode" value="{{ 'live' if demo_mode else 'demo' }}">
+                <div><strong>{{ 'Switch to Live' if demo_mode else 'Switch back to Demo' }}</strong>
+                    <p class="field-hint">{% if demo_mode %}Runs the connection check first. Live only turns on if every check passes.{% else %}Nothing is deleted. The app just stops talking to the real systems.{% endif %}</p></div>
+                <div class="mode-actions">{{ code_field() }}<button type="submit" class="btn {{ 'btn-primary' if demo_mode else '' }}">{{ 'Go Live' if demo_mode else 'Use Demo' }}</button></div>
             </form>
+
+            {% if demo_mode %}
+            <form method="POST" action="{{ url_for('settings_connection_reset_demo') }}" class="mode-row">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div><strong>Reset sample data</strong><p class="field-hint">Puts the sample people, groups and AD accounts back as they were.</p></div>
+                <button type="submit" class="btn">Reset</button>
+            </form>
+            {% endif %}
+        </section>
         {% endif %}
-
-        <form method="POST" action="{{ url_for('settings_connection_mode') }}" class="mode-row" autocomplete="off"
-              data-confirm="{{ 'Turn on Live mode? Syncs and edits will change your real systems.' if demo_mode else 'Go back to Demo mode with sample data?' }}">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <input type="hidden" name="mode" value="{{ 'live' if demo_mode else 'demo' }}">
-            <div><strong>{{ 'Switch to Live' if demo_mode else 'Switch back to Demo' }}</strong>
-                <p class="field-hint">{% if demo_mode %}Runs the connection check first. Live only turns on if every check passes.{% else %}Nothing is deleted. The app just stops talking to the real systems.{% endif %}</p></div>
-            <div class="mode-actions">{{ code_field() }}<button type="submit" class="btn {{ 'btn-primary' if demo_mode else '' }}">{{ 'Go Live' if demo_mode else 'Use Demo' }}</button></div>
-        </form>
-
-        {% if demo_mode %}
-        <form method="POST" action="{{ url_for('settings_connection_reset_demo') }}" class="mode-row">
-            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <div><strong>Reset sample data</strong><p class="field-hint">Puts the sample people, groups and AD accounts back as they were.</p></div>
-            <button type="submit" class="btn">Reset</button>
-        </form>
-        {% endif %}
-    </section>
-    {% endif %}
-
-    <section class="panel" style="margin-bottom:1.1rem" aria-label="Sync health">
-        <div class="panel-head" style="margin:0">
+        <section class="panel" aria-label="Sync health">
+            <div class="ov-left-head"><h2>Sync</h2><span class="spacer"></span>
+                {% if can.preview_sync %}<button type="button" class="btn btn-sm" id="syncButton">{{ icon('sync', 'i i-sm') }} Preview sync</button>{% endif %}
+            </div>
             <div class="health-line" id="healthLine" aria-live="polite"><span class="pill s-off">Checking sync…</span></div>
-            <span class="spacer"></span>
-            {% if can.preview_sync %}<button type="button" class="btn" id="syncButton">{{ icon('sync') }} Preview sync</button>{% endif %}
-        </div>
-    </section>
+        </section>
+        <section class="panel" aria-labelledby="rulesTitle">
+            <div class="ov-left-head">
+                <h2 id="rulesTitle">Sync rules</h2>
+                <span class="spacer"></span>
+                {% if page_caps.manage_integrations %}<button type="button" class="btn btn-sm" id="addRuleBtn">{{ icon('plus', 'i i-sm') }} Add rule</button>{% endif %}
+            </div>
+            <div id="rules"><div class="skeleton" style="width:60%;margin:1rem 0"></div></div>
+            <p class="field-hint rules-hint">Rules are one-way: the source is the source of truth and the destination follows it.
+                A destination can have only one rule and can never be a source, so two rules cannot undo each other or loop.
+                Rules run when someone with Run sync previews and applies them; scheduled runs are not available yet.</p>
+        </section>
+    </aside>
 
-    <div class="int-grid" id="intGrid" style="margin-bottom:1.1rem">
-        <div class="int-card"><div class="skeleton" style="width:50%"></div></div>
-        <div class="int-card"><div class="skeleton" style="width:40%"></div></div>
+    <div class="ov-main">
+        <section class="panel" aria-labelledby="intListTitle">
+            <div class="ov-left-head">
+                <h2 id="intListTitle">Connected directories <span class="section-count" id="intCount">–</span></h2>
+                <span class="spacer"></span>
+                <label class="search int-filter" id="intFilterWrap" hidden><span class="sr-only">Filter integrations</span>{{ icon('search', 'i i-sm') }}<input class="form-input" type="search" id="intFilter" placeholder="Filter…" autocomplete="off"></label>
+            </div>
+            <div class="int-list" id="intGrid">
+                <div class="int-row"><div class="skeleton" style="width:50%"></div></div>
+                <div class="int-row"><div class="skeleton" style="width:40%"></div></div>
+            </div>
+        </section>
     </div>
-
-    <section class="panel" aria-labelledby="rulesTitle">
-        <div class="panel-head">
-            <h2 id="rulesTitle">Sync configuration</h2>
-            <span class="spacer"></span>
-            {% if page_caps.manage_integrations %}<button type="button" class="btn" id="addRuleBtn">{{ icon('swap') }} Add sync rule</button>{% endif %}
-        </div>
-        <div class="tabs" role="tablist" style="margin-bottom:.4rem"><button type="button" role="tab" aria-selected="true">Sync rules</button></div>
-        <div id="rules"><div class="skeleton" style="width:60%;margin:1rem 0"></div></div>
-        <p class="field-hint" style="margin-top:.8rem">Rules are one-way: the source is the source of truth and the destination follows it.
-            A destination can have only one rule and can never be a source, so two rules cannot undo each other or loop.
-            Rules run when someone with Run sync previews and applies them; scheduled runs are not available yet.</p>
-    </section>
+    </div>
 </div>
 
 {# ---- Add integration #}

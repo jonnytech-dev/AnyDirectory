@@ -355,11 +355,16 @@ body.has-sidenav.has-subnav { padding-left: calc(var(--side-w) + var(--subnav-w)
    --------------------------------------------------------------------- */
 /* Overview: left column (directories, totals) beside the main area */
 .ov-layout { display: grid; grid-template-columns: 300px minmax(0, 1fr); gap: 1.1rem; align-items: start; }
-.ov-left { display: grid; gap: 1.1rem; position: sticky; top: 1rem; min-width: 0; }
+.ov-left { display: grid; gap: 1.1rem; min-width: 0; align-content: start; }
 .ov-left > * { min-width: 0; }
-.ov-main { display: grid; gap: 1.1rem; min-width: 0; }
+.ov-main { display: grid; gap: 1.1rem; min-width: 0; align-content: start; }
+.ov-main > * { min-width: 0; }
+.dir-layout { grid-template-columns: 260px minmax(0, 1fr); }
 .ov-main .ov-side { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
 .ov-left .panel { padding: 1rem; }
+.ov-left .counts li { font-size: .92rem; padding: .42rem 0; gap: .7rem; }
+.ov-left .counts .i { width: 18px; height: 18px; }
+.ov-left .feed li { font-size: .88rem; }
 .ov-left-head { display: flex; align-items: center; gap: .35rem; margin-bottom: .7rem; }
 .ov-left-head h2 { font-size: 1.1rem; display: flex; align-items: center; gap: .5rem; }
 .ov-left-head .spacer { flex: 1; }
@@ -378,7 +383,10 @@ body.has-sidenav.has-subnav { padding-left: calc(var(--side-w) + var(--subnav-w)
     border: 1px solid var(--border); border-radius: var(--radius-sm);
     background: var(--surface-2); color: var(--fg);
 }
-a.dir-chip:hover { border-color: #46505A; background: var(--surface-3); text-decoration: none; }
+a.dir-chip:hover, button.dir-chip:hover { border-color: #46505A; background: var(--surface-3); text-decoration: none; }
+button.dir-chip { width: 100%; font: inherit; text-align: left; cursor: pointer; }
+button.dir-chip[aria-disabled="true"] { opacity: .55; }
+.dir-chip.selected { border-color: var(--coral); box-shadow: inset 0 0 0 1px var(--coral); background: var(--surface-3); }
 .dir-chip[hidden] { display: none; }
 .dc-icon { display: flex; flex: none; }
 .dc-icon .i { width: 22px; height: 22px; }
@@ -585,6 +593,53 @@ td .status + .status { margin-left: .25rem; }
 /* ---------------------------------------------------------------------
    Integration cards
    --------------------------------------------------------------------- */
+/* Integrations: compact rows on the right, mode / sync / rules on the left */
+.int-layout { grid-template-columns: 360px minmax(0, 1fr); }
+.int-layout .mode-panel { margin-bottom: 0; }
+.missing-settings { margin: .2rem 0 .4rem; font-size: .9rem; }
+.missing-settings summary { cursor: pointer; color: var(--warn); }
+.missing-settings .info-list { margin: .6rem 0; }
+.ov-main .table .cell-name { white-space: nowrap; }
+.int-layout .mode-row { flex-direction: column; align-items: stretch; gap: .6rem; }
+.int-layout .mode-row .btn { align-self: flex-start; }
+.int-filter { display: flex; width: 12rem; }
+.int-filter .form-input { min-height: 34px; font-size: .88rem; }
+.int-list { display: flex; flex-direction: column; gap: .5rem; }
+.int-row {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto; align-items: center; gap: .4rem 1rem;
+    padding: .7rem .9rem; border: 1px solid var(--border); border-radius: var(--radius);
+    background: var(--surface-2);
+}
+.int-row[hidden] { display: none; }
+.int-row.is-disabled { opacity: .7; }
+.int-icon { display: flex; }
+.int-icon .i { width: 30px; height: 30px; }
+.int-main { min-width: 0; }
+.int-main h3 { font-size: .98rem; font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.int-sub { margin: .1rem 0 0; color: var(--fg-3); font-size: .8rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.int-status { font-size: .84rem; }
+.int-sync { display: inline-flex; align-items: center; gap: .45rem; }
+.int-sync-label { color: var(--fg-3); font-size: .78rem; }
+.int-btns { display: flex; gap: .4rem; }
+.int-warn { grid-column: 2 / -1; display: flex; align-items: flex-start; gap: .4rem; margin: .2rem 0 0; font-size: .82rem; }
+.switch.switch-sm { width: 36px; height: 20px; }
+.switch.switch-sm::after { top: 2px; left: 2px; width: 16px; height: 16px; }
+.switch.switch-sm[aria-checked="true"]::after { transform: translateX(16px); }
+
+/* Sync rules as compact cards in the left column */
+.rule-card { padding: .75rem .8rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); margin-bottom: .5rem; }
+.rule-path { display: flex; align-items: center; gap: .45rem; min-width: 0; }
+.rule-card .rule-end { display: inline-flex; align-items: center; gap: .4rem; min-width: 0; font-size: .88rem; font-weight: 500; }
+.rule-card .rule-end .i { width: 20px; height: 20px; flex: none; }
+.rule-card .rule-end span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rule-arrow { color: var(--fg-3); display: flex; flex: none; }
+.rule-name { margin-top: .45rem; font-size: .86rem; color: var(--fg-2); }
+.rule-card .rule-meta { display: flex; flex-wrap: wrap; gap: .2rem .9rem; margin-top: .2rem; font-size: .8rem; color: var(--fg-3); }
+.rule-card .rule-meta .status { font-size: .8rem; }
+.rule-controls { display: flex; align-items: center; gap: .4rem; margin-top: .6rem; }
+.rule-controls .spacer { flex: 1; }
+.rules-hint { margin: .5rem 0 0; font-size: .8rem; }
+
 .int-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.1rem; }
 .int-card { display: flex; flex-direction: column; padding: 1.3rem 1.5rem 1.2rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); }
 .int-card.is-disabled { opacity: .78; }
@@ -967,6 +1022,11 @@ body.auth { background: radial-gradient(1200px 600px at 50% -10%, rgba(255,113,1
     .ov-grid { grid-template-columns: minmax(0, 1fr); }
     .ov-side { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .ov-layout { grid-template-columns: 270px minmax(0, 1fr); }
+    .int-layout { grid-template-columns: 320px minmax(0, 1fr); }
+    .int-row { grid-template-columns: auto minmax(0, 1fr) auto; }
+    .int-status { grid-column: 2; }
+    .int-sync { grid-column: 3; grid-row: 1; }
+    .int-btns { grid-column: 2 / -1; justify-content: flex-end; }
     .int-grid { grid-template-columns: minmax(0, 1fr); }
 }
 @media (max-width: 960px) {

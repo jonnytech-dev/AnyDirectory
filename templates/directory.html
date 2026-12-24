@@ -15,11 +15,24 @@
         </div>
     </div>
 
-    <div class="provider-row" id="dirSelector" role="radiogroup" aria-label="Which directory" style="margin-bottom:1.3rem">
-        <div class="provider-card"><div class="skeleton" style="width:70%"></div></div>
-    </div>
+    <div class="ov-layout dir-layout">
+    {# Left: which directory to look at. Right: its users, groups and OUs #}
+    <aside class="ov-left">
+        <section class="panel" aria-labelledby="dirListTitle">
+            <div class="ov-left-head">
+                <h2 id="dirListTitle">Directories</h2>
+                <span class="spacer"></span>
+                <a href="{{ url_for('pages.integrations') }}" class="btn btn-icon btn-sm" aria-label="Manage integrations" title="Manage integrations">{{ icon('external', 'i i-sm') }}</a>
+            </div>
+            <label class="search ov-dir-filter" id="dirFilterWrap" hidden><span class="sr-only">Filter directories</span>{{ icon('search', 'i i-sm') }}<input class="form-input" type="search" id="dirFilter" placeholder="Filter directories…" autocomplete="off"></label>
+            <div class="dir-list" id="dirSelector" role="radiogroup" aria-labelledby="dirListTitle">
+                <div class="dir-chip"><div class="skeleton" style="width:70%"></div></div>
+            </div>
+        </section>
+    </aside>
 
-    <div class="tabs big" role="tablist" aria-label="Object type" id="kindTabs" style="margin-bottom:1.3rem">
+    <div class="ov-main">
+    <div class="tabs big" role="tablist" aria-label="Object type" id="kindTabs">
         <button type="button" role="tab" data-kind="users" aria-selected="true">Users<span class="count" id="cUsers"></span></button>
         <button type="button" role="tab" data-kind="groups" aria-selected="false">Groups<span class="count" id="cGroups"></span></button>
         <button type="button" role="tab" data-kind="ous" aria-selected="false"><span id="ouTabLabel">Organizational units</span><span class="count" id="cOus"></span></button>
@@ -49,6 +62,8 @@
             <div class="pager" id="pager"></div>
         </div>
     </section>
+    </div>
+    </div>
 </div>
 
 {# ---- User form (create and edit) #}

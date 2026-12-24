@@ -24,52 +24,36 @@
     }
 
     // ------------------------------------------------------------------ cards
-    // "Users, groups, OUs (read and write) · Sync source · Password reset"
-    function capsSummary(it) {
-        const c = new Set(it.capabilities);
-        const kinds = [['users', 'list_users', ['create_user', 'update_user', 'delete_user']],
-                       ['groups', 'list_groups', ['create_group', 'update_group', 'delete_group']],
-                       ['OUs', 'list_ous', ['create_ou', 'delete_ou']],
-                       ['administrative units', 'list_admin_units', []]];
-        const rw = [], ro = [];
-        kinds.forEach(([label, read, writes]) => {
-            if (!c.has(read)) return;
-            (writes.some(w => c.has(w)) ? rw : ro).push(label);
-        });
-        const cap = (list) => list.length ? list[0][0].toUpperCase() + list[0].slice(1) + (list.length > 1 ? ', ' + list.slice(1).join(', ') : '') : '';
-        const parts = [];
-        if (rw.length) parts.push(`${cap(rw)} (read and write)`);
-        if (ro.length) parts.push(`${rw.length ? ro.join(', ') : cap(ro)} (read-only)`);
-        if (c.has('sync_source')) parts.push('Sync source');
-        if (c.has('sync_destination')) parts.push('Sync destination');
-        if (c.has('password_reset_destination')) parts.push('Password reset');
-        return parts.length ? esc(parts.join(' · ')) : '–';
-    }
-
+    // One compact row per connection: what it is, its status, the sync switch and two actions.
+    // What it can do, its permissions and its settings are in the Settings drawer.
     function card(it) {
         const statusCls = AD.STATUS_CLASS[it.status] || 's-off';
-        const test = it.last_test_at ? `${esc(ago(it.last_test_at))}${it.last_test_ok === false ? ' · <span class="s-bad">failed</span>' : ''}` : 'Not tested yet';
-        const syncSwitch = `<button type="button" class="switch" role="switch" aria-checked="${it.sync_enabled}" data-sync="${it.id}"
-            aria-label="Sync enabled for ${esc(it.name)}" ${state.canManage && it.enabled ? '' : 'disabled'}></button>`;
+        const test = it.last_test_at ? `Checked ${esc(ago(it.last_test_at))}${it.last_test_ok === false ? ' · <span class="s-bad">failed</span>' : ''}` : 'Not tested yet';
+        const syncSwitch = `<button type="button" class="switch switch-sm" role="switch" aria-checked="${it.sync_enabled}" data-sync="${it.id}"
+            aria-label="Sync enabled for ${esc(it.name)}" title="Sync ${it.sync_enabled ? 'on' : 'off'}${it.rules.length ? ` · in ${it.rules.length} rule${it.rules.length > 1 ? 's' : ''}` : ''}" ${state.canManage && it.enabled ? '' : 'disabled'}></button>`;
         const warn = [];
-        if (it.tls_verified === false) warn.push(`<div class="notice warn" style="margin-top:.9rem">${icon('alert')}<p>LDAPS certificates are not checked for this connection. Turn on certificate checking (setup_secrets.py, or the connection settings) so a fake server cannot read the service account password.</p></div>`);
-        if (it.last_test_ok === false && it.last_test_message) warn.push(`<div class="notice bad" style="margin-top:.9rem">${icon('alert')}<p>${esc(it.last_test_message)}</p></div>`);
-        return `<article class="int-card ${it.enabled ? '' : 'is-disabled'}" aria-labelledby="int-${it.id}">
-            <div class="int-head">${providerIcon(it.provider, 'i')}
-                <div><h3 id="int-${it.id}">${esc(it.provider_name)}</h3>
-                <div class="meta"><span class="status ${statusCls}">${esc(it.status_label)}</span>
-                ${it.implementation === 'read_only' ? '<span class="badge badge-warn">Read-only</span>' : ''}
-                ${it.config_source === 'legacy' ? '<span class="badge">Default</span>' : ''}</div></div></div>
-            <dl class="kv">
-                <dt>Connection name</dt><dd><strong>${esc(it.name)}</strong></dd>
-                <dt>Last connection check</dt><dd>${test}</dd>
-                <dt>Can do</dt><dd>${capsSummary(it)}</dd>
-                <dt>Sync enabled</dt><dd>${syncSwitch}${it.rules.length ? ` <span class="muted" style="font-size:.85rem;margin-left:.4rem">in ${it.rules.length} rule${it.rules.length > 1 ? 's' : ''}</span>` : ''}</dd>
-            </dl>${warn.join('')}
-            <div class="int-actions">
-                <button type="button" class="btn" data-settings="${it.id}">${icon('gear')} Settings</button>
-                ${state.canTest ? `<button type="button" class="btn" data-test="${it.id}">${icon('play')} Test connection</button>` : ''}
-            </div></article>`;
+        if (it.tls_verified === false) warn.push(`<p class="int-warn s-warn">${icon('alert', 'i i-sm')} LDAPS certificates are not checked. Turn on certificate checking so a fake server cannot read the service account password.</p>`);
+        if (it.last_test_ok === false && it.last_test_message) warn.push(`<p class="int-warn s-bad">${icon('alert', 'i i-sm')} ${esc(it.last_test_message)}</p>`);
+        return `<article class="int-row ${it.enabled ? '' : 'is-disabled'}" aria-labelledby="int-${it.id}" data-find="${esc((it.name + ' ' + it.provider_name).toLowerCase())}">
+            <span class="int-icon">${providerIcon(it.provider, 'i')}</span>
+            <div class="int-main">
+                <h3 id="int-${it.id}">${esc(it.name)}
+                    ${it.implementation === 'read_only' ? '<span class="badge badge-warn">Read-only</span>' : ''}
+                    ${it.config_source === 'legacy' ? '<span class="badge">Default</span>' : ''}</h3>
+                <p class="int-sub">${esc(it.provider_name)} · ${test}</p>
+            </div>
+            <span class="status ${statusCls} int-status">${esc(it.status_label)}</span>
+            <span class="int-sync"><span class="int-sync-label" aria-hidden="true">Sync</span>${syncSwitch}</span>
+            <div class="int-btns">
+                ${state.canTest ? `<button type="button" class="btn btn-sm" data-test="${it.id}">${icon('play', 'i i-sm')} Test</button>` : ''}
+                <button type="button" class="btn btn-sm btn-icon" data-settings="${it.id}" aria-label="Settings for ${esc(it.name)}" title="Settings">${icon('gear', 'i i-sm')}</button>
+            </div>
+            ${warn.join('')}</article>`;
+    }
+
+    function filterIntegrations() {
+        const q = ($('intFilter').value || '').trim().toLowerCase();
+        $('intGrid').querySelectorAll('.int-row[data-find]').forEach(el => { el.hidden = !!q && !el.dataset.find.includes(q); });
     }
 
     async function loadAll() {
@@ -81,6 +65,9 @@
             state.canTest = d.can_test;
             $('intGrid').innerHTML = d.integrations.map(card).join('') ||
                 '<div class="empty"><strong>No integrations yet</strong>Add your first directory to get started.</div>';
+            $('intCount').textContent = d.integrations.length;
+            $('intFilterWrap').hidden = d.integrations.length <= 6;
+            filterIntegrations();
             renderRules();
         } catch (e) {
             $('intGrid').innerHTML = `<div class="notice bad">${icon('alert')}<p>${esc(e.message)}</p></div>`;
@@ -98,20 +85,22 @@
         }
         box.innerHTML = state.rules.map(r => {
             const run = r.last_run_status ? RUN[r.last_run_status] || ['s-off', r.last_run_status] : ['s-off', 'Never run'];
-            return `<div class="rule-row">
-                <span class="rule-end">${providerIcon(r.source.provider)} ${esc(r.source.name)}</span>
-                <span aria-label="to">${icon('arrow-right')}</span>
-                <span class="rule-end">${providerIcon(r.destination.provider)} ${esc(r.destination.name)}</span>
-                <span class="vsep" aria-hidden="true"></span>
-                <div class="grow">
-                    <div style="font-weight:500">${esc(r.name)}</div>
-                    <div class="rule-meta"><span>Direction <b>One-way</b></span><span>Schedule <b>Manual</b></span><span>Conflicts <b>Source wins</b></span>
-                        <span class="status ${run[0]}">${esc(run[1])}${r.last_run_at ? ` · ${esc(ago(r.last_run_at))}` : ''}</span></div>
-                    ${r.runnable ? '' : `<div class="field-hint">${esc(r.not_runnable_reason)}</div>`}
+            return `<div class="rule-card">
+                <div class="rule-path">
+                    <span class="rule-end">${providerIcon(r.source.provider, 'i')}<span>${esc(r.source.name)}</span></span>
+                    <span class="rule-arrow" aria-label="to">${icon('arrow-right', 'i i-sm')}</span>
+                    <span class="rule-end">${providerIcon(r.destination.provider, 'i')}<span>${esc(r.destination.name)}</span></span>
                 </div>
-                <button type="button" class="switch" role="switch" aria-checked="${r.enabled}" data-rule-toggle="${r.id}" aria-label="Rule ${esc(r.name)} on" ${state.canManage ? '' : 'disabled'}></button>
-                ${AD.can.preview_sync ? `<button type="button" class="btn btn-sm" data-rule-preview="${r.id}">${icon('eye', 'i i-sm')} Preview</button>` : ''}
-                ${state.canManage ? `<button type="button" class="btn btn-sm btn-icon" data-rule-remove="${r.id}" aria-label="Remove rule ${esc(r.name)}" title="Remove rule">${icon('trash')}</button>` : ''}
+                <div class="rule-name">${esc(r.name)}</div>
+                <div class="rule-meta"><span class="status ${run[0]}">${esc(run[1])}${r.last_run_at ? ` · ${esc(ago(r.last_run_at))}` : ''}</span>
+                    <span title="One-way, manual, the source wins">One-way · Manual</span></div>
+                ${r.runnable ? '' : `<div class="field-hint">${esc(r.not_runnable_reason)}</div>`}
+                <div class="rule-controls">
+                    <span class="int-sync"><span class="int-sync-label" aria-hidden="true">On</span><button type="button" class="switch switch-sm" role="switch" aria-checked="${r.enabled}" data-rule-toggle="${r.id}" aria-label="Rule ${esc(r.name)} on" ${state.canManage ? '' : 'disabled'}></button></span>
+                    <span class="spacer"></span>
+                    ${AD.can.preview_sync ? `<button type="button" class="btn btn-sm" data-rule-preview="${r.id}">${icon('eye', 'i i-sm')} Preview</button>` : ''}
+                    ${state.canManage ? `<button type="button" class="btn btn-sm btn-icon" data-rule-remove="${r.id}" aria-label="Remove rule ${esc(r.name)}" title="Remove rule">${icon('trash', 'i i-sm')}</button>` : ''}
+                </div>
             </div>`;
         }).join('');
     }
@@ -373,6 +362,7 @@
         }
     });
 
+    $('intFilter').addEventListener('input', filterIntegrations);
     $('intGrid').addEventListener('click', (ev) => {
         const t = ev.target.closest('[data-test]'); if (t) return testConnection(Number(t.dataset.test), t);
         const s = ev.target.closest('[data-settings]'); if (s) return openSettings(Number(s.dataset.settings));

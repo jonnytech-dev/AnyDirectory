@@ -60,9 +60,34 @@
                 <div class="total">{{ icon('users') }}<div class="total-text"><span class="total-label">Groups</span><span class="metric-note" id="mGroupsNote"></span></div><span class="total-value" id="mGroups">–</span></div>
                 <div class="total">{{ icon('ou') }}<div class="total-text"><span class="total-label">Organizational units</span><span class="metric-note" id="mOusNote"></span></div><span class="total-value" id="mOus">–</span></div>
             </section>
+
+                {% if page_caps.view_activity %}
+                <section class="panel" aria-labelledby="actTitle">
+                    <div class="ov-left-head">
+                        <h2 id="actTitle">Sync activity</h2>
+                        <span class="spacer"></span>
+                        <a href="{{ url_for('pages.activity') }}" class="btn btn-icon btn-sm" aria-label="View all activity" title="View all activity">{{ icon('external', 'i i-sm') }}</a>
+                    </div>
+                    <ul class="feed" id="activityFeed"><li><div class="skeleton" style="width:80%"></div></li></ul>
+                </section>
+                {% endif %}
+
+                <section class="panel" aria-labelledby="pendTitle">
+                    <div class="ov-left-head"><h2 id="pendTitle">Pending changes</h2></div>
+                    <ul class="counts" id="pendingCounts">
+                        <li>{{ icon('plus-circle') }}<span>Create</span><span id="pCreate">–</span></li>
+                        <li>{{ icon('edit') }}<span>Update</span><span id="pUpdate">–</span></li>
+                        <li>{{ icon('swap') }}<span>Move</span><span id="pMove">–</span></li>
+                        <li>{{ icon('trash') }}<span>Delete</span><span id="pDelete">–</span></li>
+                    </ul>
+                    <p class="muted" id="pendingNote" style="font-size:.88rem;margin:.6rem 0 0"></p>
+                    {% if can.preview_sync %}
+                    <button type="button" class="link-btn" id="reviewChanges" style="margin-top:.8rem">Review changes {{ icon('arrow-right', 'i i-sm') }}</button>
+                    {% endif %}
+                </section>
         </aside>
 
-        {# Main: the directory preview, then sync activity and pending changes side by side #}
+        {# Main: the directory preview #}
         <div class="ov-main">
         <section class="panel dir-preview" aria-labelledby="dirTitle">
             <div class="panel-head" style="margin-bottom:.6rem">
@@ -91,32 +116,6 @@
             <div class="panel-foot"><span class="muted" id="dirFoot"></span></div>
         </section>
 
-        <div class="ov-side">
-            {% if page_caps.view_activity %}
-            <section class="panel" aria-labelledby="actTitle">
-                <div class="panel-head" style="margin-bottom:.4rem">
-                    <h2 id="actTitle">Sync activity</h2>
-                    <span class="spacer"></span>
-                    <a href="{{ url_for('pages.activity') }}" class="btn btn-sm">{{ icon('external', 'i i-sm') }} View all activity</a>
-                </div>
-                <ul class="feed" id="activityFeed"><li><div class="skeleton" style="width:80%"></div></li></ul>
-            </section>
-            {% endif %}
-
-            <section class="panel" aria-labelledby="pendTitle">
-                <div class="panel-head" style="margin-bottom:.3rem"><h2 id="pendTitle">Pending changes</h2></div>
-                <ul class="counts" id="pendingCounts">
-                    <li>{{ icon('plus-circle') }}<span>Create</span><span id="pCreate">–</span></li>
-                    <li>{{ icon('edit') }}<span>Update</span><span id="pUpdate">–</span></li>
-                    <li>{{ icon('swap') }}<span>Move</span><span id="pMove">–</span></li>
-                    <li>{{ icon('trash') }}<span>Delete</span><span id="pDelete">–</span></li>
-                </ul>
-                <p class="muted" id="pendingNote" style="font-size:.88rem;margin:.6rem 0 0"></p>
-                {% if can.preview_sync %}
-                <button type="button" class="link-btn" id="reviewChanges" style="margin-top:.8rem">Review changes {{ icon('arrow-right', 'i i-sm') }}</button>
-                {% endif %}
-            </section>
-        </div>
         </div>
     </div>
 </div>

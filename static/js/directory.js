@@ -48,16 +48,25 @@
     function renderSelector() {
         const enabled = state.integrations.filter(i => i.enabled);
         const bad = enabled.filter(i => ['unreachable', 'not_verified'].includes(i.status)).length;
-        const allStatus = bad ? `<span class="status s-warn">${bad} need${bad === 1 ? 's' : ''} attention</span>` : `<span class="status s-ok">${enabled.length} connected</span>`;
+        const on = (v) => String(state.integration) === String(v);
         $('dirSelector').innerHTML =
-            `<button type="button" class="provider-card ${state.integration === 'all' ? 'selected' : ''}" role="radio" aria-checked="${state.integration === 'all'}" data-int="all">
-                <span class="pc-icon">${icon('layers', 'i')}</span><span class="pc-text"><span class="pc-name">All directories</span>${allStatus}</span></button>` +
+            `<button type="button" class="dir-chip ${on('all') ? 'selected' : ''}" role="radio" aria-checked="${on('all')}" data-int="all">
+                <span class="dc-icon">${icon('layers', 'i')}</span>
+                <span class="dc-text"><span class="dc-name">All directories</span><span class="dc-sub">${bad ? `${bad} need${bad === 1 ? 's' : ''} attention` : `${enabled.length} connected`}</span></span>
+                <span class="dc-dot ${bad ? 's-warn' : 's-ok'}" aria-hidden="true"></span></button>` +
             state.integrations.map(i => `
-            <button type="button" class="provider-card ${String(state.integration) === String(i.id) ? 'selected' : ''}" role="radio" aria-checked="${String(state.integration) === String(i.id)}" data-int="${i.id}" ${i.enabled ? '' : 'aria-disabled="true"'}>
-                <span class="pc-icon">${providerIcon(i.provider, 'i')}</span>
-                <span class="pc-text"><span class="pc-name">${esc(i.provider_name)}</span><span class="pc-sub">${esc(i.name)}</span>
-                <span class="status ${AD.STATUS_CLASS[i.status] || 's-off'}">${esc(i.status_label)}</span></span>
-                <span class="chev">${icon('chevron-right')}</span></button>`).join('');
+            <button type="button" class="dir-chip ${on(i.id) ? 'selected' : ''}" role="radio" aria-checked="${on(i.id)}" data-int="${i.id}"
+                data-find="${esc((i.name + ' ' + i.provider_name).toLowerCase())}" title="${esc(i.provider_name)}: ${esc(i.name)} (${esc(i.status_label)})" ${i.enabled ? '' : 'aria-disabled="true"'}>
+                <span class="dc-icon">${providerIcon(i.provider, 'i')}</span>
+                <span class="dc-text"><span class="dc-name">${esc(i.name)}</span><span class="dc-sub">${esc(i.provider_name)}</span></span>
+                <span class="dc-dot ${AD.STATUS_CLASS[i.status] || 's-off'}" aria-hidden="true"></span><span class="sr-only">${esc(i.status_label)}</span></button>`).join('');
+        $('dirFilterWrap').hidden = state.integrations.length <= 6;
+        filterDirs();
+    }
+
+    function filterDirs() {
+        const q = ($('dirFilter').value || '').trim().toLowerCase();
+        $('dirSelector').querySelectorAll('.dir-chip[data-find]').forEach(el => { el.hidden = !!q && !el.dataset.find.includes(q); });
     }
 
     async function loadCounts() {
@@ -494,6 +503,7 @@
     }
 
     // ------------------------------------------------------------------ wiring
+    $('dirFilter').addEventListener('input', filterDirs);
     $('dirSelector').addEventListener('click', (ev) => {
         const card = ev.target.closest('[data-int]');
         if (!card) return;
