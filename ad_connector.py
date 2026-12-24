@@ -527,6 +527,7 @@ class ADConnector:
                         'lastName': str(entry.sn.value or ''),
                         'displayName': str(entry.displayName.value or ''),
                         'samAccountName': str(entry.sAMAccountName.value or ''),
+                        'upn': str(entry.userPrincipalName.value or ''),
                         'dn': entry.entry_dn,
                         # ACCOUNTDISABLE is bit 2 of userAccountControl
                         'disabled': bool(int((entry.entry_attributes_as_dict.get('userAccountControl') or [0])[0] or 0) & 2),
@@ -778,13 +779,20 @@ class ADConnector:
     
     def delete_user(self, email):
         """
-        Delete a user from Active Directory.
+        Delete a user from Active Directory. Refused when the address belongs to more
+        than one account (AD does not keep mail unique): deleting "the first match"
+        could remove an account nobody meant, an administrator's included.
         """
         try:
             user_dn = self._find_user_dn(email)
             
             if not user_dn:
                 return False, f"User {email} not found"
+            safe = escape_filter_chars(email or '')
+            matches = self._checked_search(f'(|(mail={safe})(userPrincipalName={safe}))', ['distinguishedName'])
+            if len(matches) > 1:
+                return False, (f"{email} belongs to {len(matches)} Active Directory accounts, so none was deleted. "
+                               "Delete the right one in Active Directory itself.")
             
             if not self.conn.delete(user_dn):
                 return False, f"Failed to delete user: {self.conn.result}"

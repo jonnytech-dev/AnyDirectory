@@ -70,7 +70,9 @@ The error always says what and why, in the same words on every route:
 | 502, not checked | Nothing was changed: Active Directory could not be asked whether maria@example.com is an administrator account (the base DN ... was not found in Active Directory; check the base DN in the AD settings). Try again, or ask the Owner. |
 
 **The sync leaves protected AD accounts and groups alone**, for everyone. It never deletes an administrator account,
-however its Google account disappeared (deleted in Google's own console, or while a sync rule was off). It never changes
+however its Google account disappeared (deleted in Google's own console, or while a sync rule was off). It asks AD
+again just before each delete, and an address that belongs to more than one AD account is never deleted (AD does not
+keep `mail` unique, so "the first match" could be someone else). It never changes
 a protected group's members or description and never deletes it. The preview lists them under *Left alone: protected
 in ...* with the reason. Change them in AD itself. Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
 

@@ -180,6 +180,36 @@ IT Department"""
         check = getattr(self.ad, 'protected_user_reason_of', None)
         return check(ad_user) if check else None
 
+    def _protected_by_address(self, ad_users):
+        """
+        {lowercase address: why} for every address (mail or user principal name) of an
+        AD account that AD treats as an administrator. Two accounts can share an address
+        (AD does not keep mail unique), and a delete by address reaches either of them,
+        so one protected account makes the address protected.
+        """
+        found = {}
+        for u in ad_users:
+            why = self._protected_user_why(u)
+            if why:
+                for address in (u.get('email'), u.get('upn')):
+                    if address:
+                        found.setdefault(address.strip().lower(), why)
+        return found
+
+    def _still_deletable(self, email):
+        """
+        Asks AD again, just before a delete, about every account with this address.
+        (why, None) if one is an administrator, (None, error) if AD could not be asked,
+        (None, None) if the delete may go ahead.
+        """
+        ask = getattr(self.ad, 'protected_user_reason', None)
+        if ask is None:
+            return None, None
+        try:
+            return ask(email), None
+        except Exception as e:
+            return None, str(e)[:200]
+
     def _log_protected(self, name, why, what, label='Group'):
         self.log(f"[SKIP] {label} '{name}' {why}: the sync leaves it alone ({what}). Change it in Active Directory itself.")
 
@@ -432,12 +462,24 @@ IT Department"""
             
             # Delete users
             gws_emails_lower = {u['email'].lower() for u in gws_users if u.get('email')}
+            protected_addresses = self._protected_by_address(ad_users)
+            handled = set()
             for ad_user in ad_users:
                 email = ad_user['email']
+                if email.lower() in handled:
+                    continue                      # two accounts with one address: decided once
+                handled.add(email.lower())
                 if email.lower() not in gws_emails_lower:
-                    protected = self._protected_user_why(ad_user)
+                    protected = protected_addresses.get(email.lower())
+                    unchecked = None
+                    if not protected and not IgnoredSyncItem.is_ignored('user', email, self.rule_id):
+                        protected, unchecked = self._still_deletable(email)
                     if protected:
                         self._log_protected(email, protected, 'not deleted', label='User')
+                    elif unchecked:
+                        self.log(f"[SKIP] User '{email}' was not deleted: Active Directory could not be asked whether "
+                                 f"it is an administrator account ({unchecked}).")
+                        differences.append({'type': 'user', 'action': 'delete_failed', 'email': email, 'error': unchecked})
                     elif not IgnoredSyncItem.is_ignored('user', email, self.rule_id):
                         success, error = self.ad.delete_user(email)
                         if success:
@@ -671,8 +713,9 @@ IT Department"""
                         })
             
             # What will be deleted (in AD but not in GWS)
+            protected_addresses = self._protected_by_address(ad_users)
             for email_lower, ad_user in ad_users_by_email.items():
-                protected = self._protected_user_why(ad_user) if email_lower not in gws_user_emails else None
+                protected = protected_addresses.get(email_lower) if email_lower not in gws_user_emails else None
                 if protected:
                     self._note_protected(protected_users_found, ad_user['email'], protected, 'not deleted')
                 elif email_lower not in gws_user_emails:

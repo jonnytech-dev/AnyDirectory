@@ -811,6 +811,65 @@ def the_sync_never_deletes_a_protected_ad_account():
     mock_connectors.reset_demo_data()
 
 
+def the_sync_asks_ad_again_just_before_a_delete():
+    """The list said ordinary, AD now says administrator (or cannot answer): the account stays"""
+    import mock_connectors
+    from sync_engine import SyncEngine
+    cls = mock_connectors.MockADConnector
+    listed, asked = cls.protected_user_reason_of, cls.protected_user_reason
+    victim = 'old.contractor@example.com'
+    for answer, expected in (
+            (lambda self, email: 'is in the Active Directory group Domain Admins' if email.lower() == victim else None,
+             f"[SKIP] User '{victim}' is in the Active Directory group Domain Admins: the sync leaves it alone (not deleted). "
+             "Change it in Active Directory itself."),
+            (lambda self, email: (_ for _ in ()).throw(RuntimeError('the domain controller did not answer')),
+             f"[SKIP] User '{victim}' was not deleted: Active Directory could not be asked whether it is an administrator "
+             "account (the domain controller did not answer).")):
+        mock_connectors.reset_demo_data()
+        cls.protected_user_reason_of = lambda self, user: None          # the list says nobody is protected
+        cls.protected_user_reason = answer
+        try:
+            with app.app_context():
+                engine = SyncEngine()
+                engine.sync()
+        finally:
+            cls.protected_user_reason_of, cls.protected_user_reason = listed, asked
+        assert mock_connectors.get_mock_ad().has_user(victim), 'the account is still in AD'
+        lines = [l.split('] ', 1)[1] for l in engine.sync_log if f"User '{victim}'" in l]
+        assert lines == [expected], lines
+    mock_connectors.reset_demo_data()
+
+
+def an_address_shared_by_two_ad_accounts_is_never_deleted():
+    """AD does not keep mail unique: an ordinary account may carry an administrator's address"""
+    from ldap3 import Server, Connection, MOCK_SYNC, OFFLINE_AD_2012_R2
+    from ad_connector import ADConnector
+    from sync_engine import SyncEngine
+    base = 'OU=Org,DC=corp,DC=example,DC=com'
+    conn = Connection(Server('dc', get_info=OFFLINE_AD_2012_R2), user='cn=svc', password='x', client_strategy=MOCK_SYNC)
+    conn.strategy.add_entry('cn=svc', {'userPassword': 'x', 'sn': 'svc'})
+    conn.bind()
+    conn.strategy.add_entry(base, {'objectClass': ['organizationalUnit'], 'ou': 'Org'})
+    conn.strategy.add_entry(f'CN=Admin,{base}', {'objectClass': ['user'], 'objectCategory': 'person', 'mail': 'it@corp.example.com',
+                                                 'userPrincipalName': 'admin@corp.example.com',
+                                                 'memberOf': ['CN=Domain Admins,CN=Users,DC=corp,DC=example,DC=com']})
+    conn.strategy.add_entry(f'CN=Decoy,{base}', {'objectClass': ['user'], 'objectCategory': 'person', 'mail': 'admin@corp.example.com'})
+    ad = ADConnector.__new__(ADConnector)
+    ad.cfg = {'base_dn': base}
+    ad.conn = conn
+    ad.ensure_alive = lambda: ad
+    ok, error = ad.delete_user('admin@corp.example.com')
+    assert not ok and 'belongs to 2 Active Directory accounts, so none was deleted' in error, (ok, error)
+    assert ad.protected_user_reason('admin@corp.example.com') == 'is in the Active Directory group Domain Admins'
+    engine = SyncEngine.__new__(SyncEngine)
+    engine.ad = ad
+    found = engine._protected_by_address(ad.get_all_users())
+    assert found.get('admin@corp.example.com') == 'is in the Active Directory group Domain Admins', found
+    assert found.get('it@corp.example.com') == 'is in the Active Directory group Domain Admins', found
+    kept = {str(dn).lower() for dn in conn.strategy.entries}
+    assert f'cn=admin,{base}'.lower() in kept and f'cn=decoy,{base}'.lower() in kept, ('nothing was deleted', kept)
+
+
 def _add_rule(source_id, destination_id, name):
     with app.app_context():
         from database import SyncRule, db
@@ -938,6 +997,8 @@ steps = [
     ('an AD search that fails never reads as "not an admin"', an_ad_search_that_fails_never_reads_as_not_an_admin),
     ('the sync leaves protected AD groups alone', the_sync_leaves_protected_ad_groups_alone),
     ('the sync never deletes a protected AD account', the_sync_never_deletes_a_protected_ad_account),
+    ('the sync asks AD again just before a delete', the_sync_asks_ad_again_just_before_a_delete),
+    ('an address shared by two AD accounts is never deleted', an_address_shared_by_two_ad_accounts_is_never_deleted),
     ('every sync destination of a Google connection is checked', every_sync_destination_is_checked),
     ('the older routes follow their own Google connection', the_older_routes_follow_their_own_google_connection),
 ]
