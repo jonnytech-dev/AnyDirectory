@@ -118,6 +118,20 @@ class FixtureAD(_ReadOnly):
         base = self.cfg['base_dn']
         return [base, f'OU=Users,{base}', f'OU=Groups,{base}']
 
+    # The administrator checks ask every sync destination. Nobody in this demo data is an
+    # administrator; group names follow AD's own rules.
+    def protected_user_reason(self, email):
+        return None
+
+    def protected_group_reason(self, sam_name):
+        from ad_connector import ADConnector
+        return ADConnector.NAME_REASON if ADConnector.is_protected_name(sam_name) else None
+
+    @staticmethod
+    def sanitize_samaccountname(raw, max_len=20):
+        from ad_connector import ADConnector
+        return ADConnector.sanitize_samaccountname(raw, max_len)
+
 
 def fixture_connector(integration):
     return FixtureGWS() if integration.provider_type == 'google_workspace' else FixtureAD()

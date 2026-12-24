@@ -562,13 +562,12 @@ def protected_refusal(view, provider, kind, object_id, data=None):
     try:
         conn = provider.connector()
         if view.provider_type == 'google_workspace':
-            # A user's new password goes to the paired AD account, and the sync carries
-            # a group's members, description and removal to the AD group of that name
-            dest, _rule = integrations.paired_destination(view)
-            ad = integrations.provider_for(dest).connector() if dest else None
-            return ds.owner_only_refusal(kind, object_id, gws=conn, ad=ad, cache=provider.cache(), data=data)
+            # A new password goes to the paired AD, and each rule's sync carries a delete and
+            # a group's members, description and removal to its destination: ask every one
+            ads = [integrations.provider_for(d).connector() for d in integrations.sync_destinations(view)]
+            return ds.owner_only_refusal(kind, object_id, gws=conn, ads=ads, cache=provider.cache(), data=data)
         if view.provider_type == 'active_directory':
-            return ds.owner_only_refusal(kind, object_id, ad=conn)
+            return ds.owner_only_refusal(kind, object_id, ads=[conn])
         return None
     except Exception as e:
         return (f'Nothing was changed: the directory could not be reached to check whether {object_id} is protected '

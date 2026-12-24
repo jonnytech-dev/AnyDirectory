@@ -1582,12 +1582,15 @@ create_in_both = ds.create_in_both
 
 
 def _default_pair():
-    """(Google connector, the AD it is paired with by the default rule or None)"""
+    """
+    (Google connector, the AD its first enabled rule copies it to or None, that rule) for
+    the older /api routes. The rule is looked up from that Google connection, not taken
+    as the first rule of any connection.
+    """
     gws = get_gws_connector()
-    rule = integrations.default_rule()
-    ad = get_ad_connector() if rule is not None and rule.destination and rule.destination.config_source == 'legacy' else None
-    if rule is not None and rule.destination and rule.destination.config_source != 'legacy':
-        ad = integrations.provider_for(rule.destination).connector()
+    view = integrations.legacy_google_view()
+    dest, rule = integrations.paired_destination(view) if view is not None else (None, None)
+    ad = integrations.provider_for(dest).connector() if dest is not None else None
     return gws, ad, rule
 
 
@@ -1600,10 +1603,7 @@ def _finish(user, action, target, result, rule=None):
     return jsonify(body), status
 
 
-_PAIRED = object()     # "look up the AD paired with Google", done only when a non-Owner needs the check
-
-
-def _refuse_admin_target(user, action, email, gws, ad=_PAIRED, kind='users', data=None):
+def _refuse_admin_target(user, action, email, gws, kind='users', data=None):
     """
     A refusal (403 protected, 404 unknown group, 502 not checked) if a non-Owner tries to
     change or delete a directory administrator account, or a group that is (or syncs to)
@@ -1613,9 +1613,10 @@ def _refuse_admin_target(user, action, email, gws, ad=_PAIRED, kind='users', dat
     if user.role == permissions.OWNER:
         return None
     try:
-        if ad is _PAIRED:
-            _gws, ad, _rule = _default_pair()
-        refusal = ds.owner_only_refusal(kind, email, gws=gws, ad=ad, cache=directory_cache, data=data)
+        # Every AD this Google connection syncs to: looked up only when a non-Owner needs the check
+        ads = [integrations.provider_for(d).connector()
+               for d in integrations.sync_destinations(integrations.legacy_google_view())]
+        refusal = ds.owner_only_refusal(kind, email, gws=gws, ads=ads, cache=directory_cache, data=data)
     except Exception as e:
         refusal = (f'Nothing was changed: the directory could not be reached to check whether {email} is protected '
                    f'({str(e).strip()[:160]}). Try again, or ask the Owner.'), 502
@@ -1660,7 +1661,7 @@ def api_update_user(email):
         AuditLog.log_action(admin_username=user.username, action='edit_user', target=f'user:{email}', status='failed',
                             details={'error': str(e)}, source=get_client_ip())
         return jsonify({'error': str(e)[:300]}), 400
-    refused = _refuse_admin_target(user, 'edit_user', email, gws, ad)
+    refused = _refuse_admin_target(user, 'edit_user', email, gws)
     if refused:
         return refused
     return _finish(user, 'edit_user', f'user:{email}', ds.gws_update_user(gws, ad, directory_cache, email, data), rule)

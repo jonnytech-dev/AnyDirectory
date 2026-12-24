@@ -57,7 +57,8 @@ groups) and those groups themselves can be changed or deleted only by the **Owne
 password for a super admin would be the whole Google tenant, more power than any role is given. The server checks the
 account in the directory before every edit, password change and delete, on every route, and refuses if the directory
 cannot be asked. An alias or user ID is checked as the account it names. A Google group is checked as the AD group the
-sync writes for it, so a group named like Domain Admins, or renamed to that, is the Owner's too. The password reset page
+sync writes for it, so a group named like Domain Admins, or renamed to that, is the Owner's too. When a Google connection
+syncs to more than one AD, every one of them is asked. The password reset page
 refuses these accounts for the same reason.
 
 The error always says what and why, in the same words on every route:

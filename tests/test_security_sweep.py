@@ -21,8 +21,9 @@ is checked too, without anyone remembering to write a test for it.
  10. Every refusal says what and why in the same words on every route (403), an
      unknown group is a 404 and a directory that does not answer a 502. An alias or
      ID is checked as the account it names, a Google group as the AD group it syncs
-     to (a rename too), an AD search that fails is never "not an admin", and the
-     sync leaves protected AD groups alone.
+     to (a rename too), every AD a Google connection syncs to is asked, an AD
+     search that fails is never "not an admin", and the sync leaves protected AD
+     groups alone.
 
 No Google, AD or network. Run it from the project folder:
     python tests/test_security_sweep.py
@@ -782,6 +783,99 @@ def the_sync_leaves_protected_ad_groups_alone():
     mock_connectors.reset_demo_data()
 
 
+def _add_rule(source_id, destination_id, name):
+    with app.app_context():
+        from database import SyncRule, db
+        rule = SyncRule(name=name, source_id=source_id, destination_id=destination_id)
+        db.session.add(rule)
+        db.session.commit()
+        return rule.id
+
+
+def _add_connection(provider_type, name):
+    with app.app_context():
+        from database import Integration, db
+        row = Integration(provider_type=provider_type, name=name, config_source='stored', config_json='{}')
+        db.session.add(row)
+        db.session.commit()
+        return row.id
+
+
+def _set(model, row_id, **values):
+    with app.app_context():
+        from database import db
+        import database
+        row = db.session.get(getattr(database, model), row_id)
+        for k, v in values.items():
+            setattr(row, k, v)
+        db.session.commit()
+
+
+def every_sync_destination_is_checked():
+    """A Google connection that syncs to two ADs: an administrator in the second one is protected too"""
+    import providers.demo_fixtures as fx
+    branch = _add_connection('active_directory', 'Branch AD')
+    rule = _add_rule(1, branch, 'Google to Branch AD')
+    original = fx.FixtureAD.protected_user_reason
+    fx.FixtureAD.protected_user_reason = lambda self, email: (
+        'is in the Active Directory group Domain Admins' if (email or '').lower() == PLAIN_USER else None)
+    try:
+        give_helper(PERMS)
+        H.sign_in('helper')
+        for method, url in (('DELETE', f'/api/v2/directory/1/users/{PLAIN_USER}'), ('DELETE', f'/api/users/{PLAIN_USER}'),
+                            ('PUT', f'/api/users/{PLAIN_USER}'), ('PUT', f'/api/v2/directory/1/users/{PLAIN_USER}')):
+            r = H.api(method, url, {'firstName': 'Dan'} if method == 'PUT' else {})
+            assert r.status_code == 403, (method, url, r.status_code, r.get_json())
+            assert r.get_json()['error'] == f'Nothing was changed: {PLAIN_USER} is in the Active Directory group Domain Admins. {OWNER_ONLY_USERS}'
+        _set('SyncRule', rule, enabled=False)      # the rule is off: no sync reaches Branch AD
+        r = H.api('PUT', f'/api/v2/directory/1/users/{PLAIN_USER}', {'firstName': 'Daniel'})
+        assert r.status_code == 200, (r.status_code, r.get_json())
+    finally:
+        fx.FixtureAD.protected_user_reason = original
+        with app.app_context():
+            from database import SyncRule, Integration, db
+            db.session.delete(db.session.get(SyncRule, rule))
+            db.session.delete(db.session.get(Integration, branch))
+            db.session.commit()
+
+
+def the_older_routes_follow_their_own_google_connection():
+    """Another connection's rule comes first: the older routes still check and write the AD their Google syncs to"""
+    import mock_connectors
+    other_google = _add_connection('google_workspace', 'Other Google')
+    other_ad = _add_connection('active_directory', 'Other AD')
+    made = _add_rule(other_google, other_ad, 'Other Google to Other AD')
+    with app.app_context():
+        from database import db
+        db.session.execute(db.text('UPDATE sync_rules SET id = 0 WHERE id = :i'), {'i': made})   # now the first rule
+        db.session.commit()
+        import integrations
+        assert integrations.default_rule().source_id == other_google
+    ad_cls = mock_connectors.MockADConnector
+    original = ad_cls.protected_user_reason
+    ad_cls.protected_user_reason = lambda self, email: (
+        'is in the Active Directory group Domain Admins' if (email or '').lower() == PLAIN_USER else original(self, email))
+    try:
+        give_helper(PERMS)
+        H.sign_in('helper')
+        r = H.api('DELETE', f'/api/users/{PLAIN_USER}', {})
+        assert r.status_code == 403, (r.status_code, r.get_json())
+        assert r.get_json()['error'] == f'Nothing was changed: {PLAIN_USER} is in the Active Directory group Domain Admins. {OWNER_ONLY_USERS}'
+        H.sign_in('admin')
+        r = H.api('POST', '/api/users', {'email': 'new.person@example.com', 'firstName': 'New', 'lastName': 'Person',
+                                         'password': 'Quiet-Harbor-Lantern-42', 'confirmPassword': 'Quiet-Harbor-Lantern-42'})
+        assert r.status_code in (200, 201), ('created in Google and its own AD', r.status_code, r.get_json())
+        assert mock_connectors.get_mock_ad().has_user('new.person@example.com'), 'the account is in the AD this Google syncs to'
+    finally:
+        ad_cls.protected_user_reason = original
+        with app.app_context():
+            from database import SyncRule, Integration, db
+            db.session.delete(db.session.get(SyncRule, 0))
+            for row_id in (other_ad, other_google):
+                db.session.delete(db.session.get(Integration, row_id))
+            db.session.commit()
+
+
 steps = [
     ('the route list is read from the app', the_route_list_is_read_from_the_app),
     ('signed out: every private route is refused', signed_out_every_private_route_is_refused),
@@ -815,5 +909,7 @@ steps = [
     ('a group that syncs to a protected AD group is refused', a_group_that_syncs_to_a_protected_ad_group_is_refused),
     ('an AD search that fails never reads as "not an admin"', an_ad_search_that_fails_never_reads_as_not_an_admin),
     ('the sync leaves protected AD groups alone', the_sync_leaves_protected_ad_groups_alone),
+    ('every sync destination of a Google connection is checked', every_sync_destination_is_checked),
+    ('the older routes follow their own Google connection', the_older_routes_follow_their_own_google_connection),
 ]
 T.finish(T.run(steps), len(steps), env.tmp)

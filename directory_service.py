@@ -114,7 +114,16 @@ def _ad_reason(ad, kind, name):
     return None
 
 
-def protected_target(kind, ident, gws=None, ad=None, group_name=None, new_group_name=None):
+def _sam_for(ad, name):
+    """The sAMAccountName the sync gives a Google group of this name in this AD"""
+    sanitize = getattr(ad, 'sanitize_samaccountname', None)
+    if sanitize is None:
+        from ad_connector import ADConnector
+        sanitize = ADConnector.sanitize_samaccountname
+    return sanitize(name.strip().replace(' ', ''))
+
+
+def protected_target(kind, ident, gws=None, ads=(), group_name=None, new_group_name=None):
     """
     Why this user or group is off limits to everyone but the Owner, as a sentence
     without its full stop, or None. Off limits are: Google Workspace super admins and
@@ -122,6 +131,8 @@ def protected_target(kind, ident, gws=None, ad=None, group_name=None, new_group_
     (the built-in admin groups, adminCount=1, critical system objects). Changing one
     of those would give more power than the app's roles grant: a new password for a
     super admin is the whole tenant. The password reset page refuses them too.
+    ads: every AD the change reaches (each sync destination of a Google connection,
+    or the AD being changed). Protected in any one of them is protected.
     A Google user may be named by an alias or its ID: AD is also asked about the main
     address, because that is the account the change and the next sync reach.
     A Google group is checked as the AD group the sync writes: the one its current
@@ -131,6 +142,7 @@ def protected_target(kind, ident, gws=None, ad=None, group_name=None, new_group_
     ident = ident.strip() if isinstance(ident, str) else ''
     if not ident:
         return None
+    ads = [a for a in (ads or ()) if a is not None]
     if kind == 'users':
         subject, names = ident, [ident]
         if gws is not None:
@@ -146,7 +158,7 @@ def protected_target(kind, ident, gws=None, ad=None, group_name=None, new_group_
                 return f'{subject} is a Google Workspace super admin'
             if info and info.get('isDelegatedAdmin'):
                 return f'{subject} has a Google Workspace admin role'
-        if ad is not None:
+        for ad in ads:
             for name in names:
                 try:
                     why = _ad_reason(ad, 'users', name)
@@ -155,47 +167,50 @@ def protected_target(kind, ident, gws=None, ad=None, group_name=None, new_group_
                 if why:
                     return f'{subject} {why}'
         return None
-    if kind == 'groups' and ad is not None:
+    if kind == 'groups':
         if gws is None:                                   # an AD group, named by its sAMAccountName
-            try:
-                why = _ad_reason(ad, 'groups', ident)
-            except Exception as e:
-                raise CheckFailed(f'Active Directory could not be asked whether {ident} is a protected group ({_short(e)})')
-            return f'{ident} {why}' if why else None
-        seen = set()
+            for ad in ads:
+                try:
+                    why = _ad_reason(ad, 'groups', ident)
+                except Exception as e:
+                    raise CheckFailed(f'Active Directory could not be asked whether {ident} is a protected group ({_short(e)})')
+                if why:
+                    return f'{ident} {why}'
+            return None
         for name, renaming in ((group_name, False), (new_group_name, True)):
             if not isinstance(name, str) or not name.strip():
                 continue
-            sam = ad.sanitize_samaccountname(name.strip().replace(' ', ''))
-            if not sam or sam.lower() in seen:
-                continue
-            seen.add(sam.lower())
-            try:
-                why = _ad_reason(ad, 'groups', sam)
-            except Exception as e:
-                raise CheckFailed(f'Active Directory could not be asked whether {sam}, the group {ident} syncs to, '
-                                  f'is protected ({_short(e)})')
-            if why and renaming:
-                return f'renaming {ident} to "{name.strip()}" would make it sync to the Active Directory group {sam}, which {why}'
-            if why:
-                return f'{ident} syncs to the Active Directory group {sam}, which {why}'
+            for ad in ads:
+                sam = _sam_for(ad, name)
+                if not sam:
+                    continue
+                try:
+                    why = _ad_reason(ad, 'groups', sam)
+                except Exception as e:
+                    raise CheckFailed(f'Active Directory could not be asked whether {sam}, the group {ident} syncs to, '
+                                      f'is protected ({_short(e)})')
+                if why and renaming:
+                    return f'renaming {ident} to "{name.strip()}" would make it sync to the Active Directory group {sam}, which {why}'
+                if why:
+                    return f'{ident} syncs to the Active Directory group {sam}, which {why}'
     return None
 
 
-def owner_only_refusal(kind, ident, gws=None, ad=None, cache=None, data=None):
+def owner_only_refusal(kind, ident, gws=None, ads=(), cache=None, data=None):
     """
     (error, status) for a non-Owner who tries to change or delete a protected user or
     group, or None. Every route uses this, so the wording is the same everywhere:
       403  it is protected: what, why, and that only the Owner can change it
       404  a Google group not known by that address (it cannot be checked)
       502  a directory did not answer the check, so nothing was changed
-    cache and data are for a Google group: its current name and a requested new name.
+    ads: every AD the change reaches. cache and data are for a Google group: its
+    current name and a requested new name.
     """
     try:
         names = (None, None)
-        if kind == 'groups' and gws is not None and ad is not None:
+        if kind == 'groups' and gws is not None and ads:
             names = google_group_names(cache, ident, data)
-        why = protected_target(kind, ident, gws=gws, ad=ad, group_name=names[0], new_group_name=names[1])
+        why = protected_target(kind, ident, gws=gws, ads=ads, group_name=names[0], new_group_name=names[1])
     except UnknownGroup as e:
         return f'Nothing was changed: {e}.', 404
     except CheckFailed as e:

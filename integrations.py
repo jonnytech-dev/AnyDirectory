@@ -513,6 +513,26 @@ def keep_direct_create(view, kind, identifier, added_by):
     return names
 
 
+def sync_destinations(source_view):
+    """
+    Every enabled connection an enabled rule copies this one to. A delete or a
+    membership change here reaches each of them at its next sync, so a check on what
+    may be changed must ask all of them. (A sync runs only when the rule and both
+    connections are on, and only the Owner can turn one back on.)
+    """
+    if source_view is None:
+        return []
+    rules = SyncRule.query.filter_by(source_id=source_view.id, enabled=True).order_by(SyncRule.id).all()
+    return [IntegrationView(r.destination) for r in rules if r.destination and r.destination.enabled]
+
+
+def legacy_google_view():
+    """The Google connection the older /api routes write to (the settings from setup_secrets.py), or None"""
+    row = (Integration.query.filter_by(provider_type='google_workspace', config_source='legacy')
+           .order_by(Integration.id).first())
+    return IntegrationView(row) if row else None
+
+
 def paired_destination(gws_view):
     """The AD integration an enabled rule copies this Google integration to (for all-or-nothing creates)."""
     rule = SyncRule.query.filter_by(source_id=gws_view.id, enabled=True).order_by(SyncRule.id).first()
@@ -523,4 +543,5 @@ def paired_destination(gws_view):
 
 __all__ = ['IntegrationView', 'provider_for', 'public', 'create', 'update', 'remove', 'test_connection',
            'all_rules', 'get_rule', 'default_rule', 'validate_rule', 'rule_public', 'rule_runnable',
-           'sync_engine_for', 'write_block_reason', 'follow_note', 'keep_direct_create', 'paired_destination', 'UnsupportedOperation']
+           'sync_engine_for', 'write_block_reason', 'follow_note', 'keep_direct_create', 'paired_destination',
+           'sync_destinations', 'legacy_google_view', 'UnsupportedOperation']
