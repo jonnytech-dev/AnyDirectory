@@ -182,6 +182,8 @@ body.has-sidenav.has-subnav { padding-left: calc(var(--side-w) + var(--subnav-w)
 .brand-home:hover { text-decoration: none; }
 .ad-logo { height: 34px; width: auto; display: block; }
 .ad-logo.org-logo { max-width: 200px; object-fit: contain; }
+.org-wordmark { display: inline-flex; align-items: center; gap: .75rem; min-width: 0; }
+.org-wordmark-name { color: var(--fg); font-size: 1.25rem; font-weight: 600; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .brand-org { display: flex; align-items: center; gap: .6rem; padding-left: .9rem; border-left: 1px solid var(--border); min-width: 0; }
 .brand-org .logo-img { height: 26px; max-width: 110px; object-fit: contain; display: block; }
 .navbar-subtitle { color: var(--fg-2); font-size: .85rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -262,7 +264,7 @@ body.has-sidenav.has-subnav { padding-left: calc(var(--side-w) + var(--subnav-w)
 .org-head { display: flex; align-items: center; gap: 1rem; min-width: 0; }
 .org-text { min-width: 0; }
 .org-name {
-    margin: 0 0 .1rem; color: var(--fg-2); font-size: .95rem; font-weight: 500; letter-spacing: .01em;
+    margin: 0 0 .1rem; color: var(--fg); font-size: 1.3rem; font-weight: 600; letter-spacing: -0.01em;
     white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .org-badge {
@@ -954,7 +956,9 @@ body.auth { background: radial-gradient(1200px 600px at 50% -10%, rgba(255,113,1
 .login-logo { display: flex; justify-content: center; margin-bottom: 1.1rem; }
 .login-logo .logo-img { max-height: 64px; max-width: 220px; object-fit: contain; }
 .login-logo .ad-mark { width: 58px; height: 54px; }
-.login-org { color: var(--fg-2); font-size: .9rem; margin-top: -.6rem; margin-bottom: .8rem; }
+.login-org { color: var(--fg); font-size: 1.9rem; font-weight: 600; line-height: 1.2; letter-spacing: -0.015em; margin: 0 0 .35rem; overflow-wrap: anywhere; }
+/* With the organization's name as the main heading, the page's own title steps down */
+.login-header .login-org + .login-title { font-size: 1.3rem; font-weight: 500; color: var(--fg-2); }
 .login-title { font-size: 1.65rem; font-weight: 600; margin-bottom: .35rem; }
 .login-subtitle { color: var(--fg-2); }
 .login-form .form-group { margin-bottom: 1.1rem; }
@@ -1005,6 +1009,7 @@ body.auth { background: radial-gradient(1200px 600px at 50% -10%, rgba(255,113,1
 .login-header.left { text-align: left; }
 .login-header.left .login-logo { justify-content: flex-start; }
 .login-header.left .login-title { font-size: 2.3rem; margin-bottom: .4rem; }
+.login-header.left .login-org + .login-title { font-size: 1.35rem; margin-bottom: .6rem; }
 .auth-shield { display: inline-flex; color: var(--fg-2); position: relative; }
 .auth-shield .i { width: 64px; height: 64px; stroke-width: 1.2; }
 .login-box .recovery-toggle summary, .login-footer-link a { text-decoration: underline; text-underline-offset: 3px; }
@@ -1092,6 +1097,8 @@ body.auth { background: radial-gradient(1200px 600px at 50% -10%, rgba(255,113,1
     .login-box, .auth-split .login-box { padding: 1.7rem 1.3rem; }
     .auth-top { padding: 1rem; }
     .auth-top .ad-logo { height: 30px; }
+    .org-wordmark-name { display: none; }
+    .login-org { font-size: 1.6rem; }
     dialog.dlg { width: 100vw; max-width: 100vw; margin: auto 0 0; border-radius: 16px 16px 0 0; max-height: 92vh; }
     .account-menu .menu-panel { position: fixed; right: .5rem; left: .5rem; top: auto; }
     /* The side navigation becomes a bar along the bottom */
