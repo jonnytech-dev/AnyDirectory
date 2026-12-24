@@ -79,12 +79,17 @@ def a_real_picture_is_stored_as_a_clean_png_and_shown():
 def the_sign_in_page_and_the_dashboard_show_it_too():
     anon = env.flask_app.test_client()
     page = anon.get('/login').get_data(as_text=True)
-    assert re.search(r'<img class="logo-img" src="/branding/logo\?v=\d+" alt="Example Org">', page), page[:600]
-    assert '<svg' not in page.split('login-logo')[1].split('</div>')[0], 'the AnyDirectory mark is replaced'
+    # The organization's logo takes the AnyDirectory logo's place: top left, the large picture, and the tab icon
+    assert re.search(r'<img class="ad-logo org-logo" src="/branding/logo\?v=\d+" alt="Example Org">', page), page[:900]
+    assert 'anydirectory-logo-on-dark.svg' not in page, 'the AnyDirectory logo is replaced'
+    assert 'auth-hero-logo" src="/branding/logo' in page and 'auth-hero-mark"' not in page.replace('auth-hero-mark auth-hero-logo"', '')
+    assert re.search(r'<link rel="icon" type="image/png" href="/branding/logo\?v=\d+">', page)
     r = anon.get('/branding/logo')                                         # public: the sign-in page needs it before sign-in
     assert r.status_code == 200 and r.mimetype == 'image/png' and r.headers['X-Content-Type-Options'] == 'nosniff'
     dash = H.html(H.GET('/dashboard'))
-    assert '<img class="logo-img" src="/branding/logo' in dash and 'navbar-subtitle">Example Org<' in dash
+    nav = dash.split('<aside class="sidenav">')[1].split('</aside>')[0]
+    assert '<img class="side-logo" src="/branding/logo' in nav and 'side-mark' not in nav, 'the side navigation shows the logo'
+    assert 'aria-label="Example Org home"' in nav and '>Example Org</span>' in nav
 
 
 def the_name_alone_can_change_without_a_new_file():

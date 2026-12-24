@@ -380,7 +380,12 @@ def the_four_pages_render():
     for path in ('/overview', '/directory', '/integrations', '/activity'):
         r = H.GET(path)
         page = H.html(r)
-        assert r.status_code == 200 and 'anydirectory' in page and 'aria-current="page"' in page, path
+        assert r.status_code == 200 and 'AnyDirectory' in page and 'aria-current="page"' in page, path
+        # Left navigation, icons only: every page is named for screen readers and in a hover label
+        nav = page.split('<aside class="sidenav">')[1].split('</aside>')[0]
+        for label in ('Overview', 'Directory', 'Integrations', 'Activity', 'Settings'):
+            assert f'aria-label="{label}"' in nav and f'aria-hidden="true">{label}</span>' in nav, (path, label)
+        assert 'class="tabs-main"' not in page, 'the top tabs are gone'
         assert 'GWS2AD' not in page, path
         assert 'name="csrf-token"' in page
     assert H.location(H.GET('/')).endswith('/overview')

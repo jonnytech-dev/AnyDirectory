@@ -1,54 +1,68 @@
 {% extends "settings_base.html" %}
+{% from "_ad_mark.html" import ad_mark, icon %}
 
 {% block settings_body %}
 <div class="settings-narrow">
-    <div class="card">
+    <div class="card brand-card">
         <h2 class="card-title">Branding</h2>
-        <p class="settings-lead">
-            Your logo and organization name are shown on these pages:
-        </p>
-        <ul class="settings-lead">
-            <li><strong>Password reset page</strong>: the page your staff use to reset their own password (logo and name).</li>
-            <li><strong>Sign-in pages</strong> (logo and name).</li>
-            <li><strong>Two-step sign-in pages</strong>: setting up and entering the code (logo and name).</li>
-            <li><strong>Top bar</strong>, on every page after sign-in (logo, and the name under it).</li>
-        </ul>
-        <p class="settings-lead">
-            Without a logo, these pages show the {{ app_name }} mark.
-        </p>
+        <p class="settings-lead">Your logo and organization name take the place of the {{ app_name }} logo across the app and on the password reset page.</p>
 
-        <div class="brand-preview">
-            {% if brand.has_logo %}
-                <img src="{{ url_for('settings_branding_logo') }}?v={{ brand.logo_version }}" alt="Current logo" class="brand-preview-img">
-            {% else %}
-                <p class="settings-lead">No logo yet. Every page shows the {{ app_name }} mark.</p>
-            {% endif %}
-        </div>
-
-        <form method="POST" action="{{ url_for('settings_branding_save') }}" enctype="multipart/form-data">
+        <form method="POST" action="{{ url_for('settings_branding_save') }}" enctype="multipart/form-data" class="brand-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-            <div class="form-group">
-                <label for="org_name">Organization name</label>
-                <input type="text" id="org_name" name="org_name" maxlength="{{ max_name }}" value="{{ brand.org_name }}" placeholder="Your organization">
-                <small>Shown under the logo. Optional.</small>
-            </div>
+            <section class="brand-section">
+                <h3 class="brand-section-title">Logo</h3>
+                <div class="brand-logo-row">
+                    <div class="brand-tile{% if not brand.has_logo %} empty{% endif %}">
+                        {% if brand.has_logo %}
+                            <img src="{{ url_for('settings_branding_logo') }}?v={{ brand.logo_version }}" alt="Current logo" class="brand-tile-img">
+                        {% else %}
+                            {{ ad_mark('settings', 'brand-tile-mark') }}
+                        {% endif %}
+                    </div>
+                    <div class="brand-logo-side">
+                        <p class="brand-status">
+                            {% if brand.has_logo %}{{ icon('check', 'i i-sm') }} Your logo is in use.
+                            {% else %}No logo yet. Every page shows the {{ app_name }} mark.{% endif %}
+                        </p>
+                        <label class="form-label" for="logo">{{ 'Replace the logo' if brand.has_logo else 'Upload a logo' }}</label>
+                        <input type="file" id="logo" name="logo" class="file-input" accept="image/png,image/jpeg,image/webp,image/gif">
+                        <p class="form-hint">PNG, JPG, WEBP or GIF, under {{ max_mb }} MB. A square logo on a transparent or plain background works best. SVG is not accepted.</p>
+                        {% if brand.has_logo %}
+                        <button type="submit" form="remove-logo-form" class="btn btn-secondary btn-sm">{{ icon('trash', 'i i-sm') }} Remove the logo</button>
+                        {% endif %}
+                    </div>
+                </div>
+            </section>
 
-            <div class="form-group">
-                <label for="logo">{{ 'Replace the logo' if brand.has_logo else 'Upload a logo' }}</label>
-                <input type="file" id="logo" name="logo" accept="image/png,image/jpeg,image/webp,image/gif">
-                <small>PNG, JPG, WEBP or GIF, under {{ max_mb }} MB. A square or wide logo on a plain background works best. SVG is not accepted.</small>
-            </div>
+            <section class="brand-section">
+                <h3 class="brand-section-title">Organization name</h3>
+                <label class="form-label" for="org_name">Name</label>
+                <input type="text" id="org_name" name="org_name" class="form-input" maxlength="{{ max_name }}" value="{{ brand.org_name }}" placeholder="Your organization">
+                <p class="form-hint">Optional. Shown with the logo on the sign-in and reset pages, and when you point at the logo in the side navigation.</p>
+            </section>
 
-            <button type="submit" class="btn btn-primary">Save</button>
+            <div class="brand-foot">
+                <button type="submit" class="btn btn-primary">Save changes</button>
+            </div>
         </form>
 
         {% if brand.has_logo %}
-        <form method="POST" action="{{ url_for('settings_branding_remove_logo') }}" class="remove-logo-form">
+        <form method="POST" action="{{ url_for('settings_branding_remove_logo') }}" id="remove-logo-form">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" class="btn btn-secondary">Remove the logo</button>
         </form>
         {% endif %}
+    </div>
+
+    <div class="card">
+        <h3 class="brand-section-title">Where it shows</h3>
+        <ul class="brand-where">
+            <li>{{ icon('layers') }}<div><strong>Side navigation</strong><span>The logo at the top, on every page after sign-in.</span></div></li>
+            <li>{{ icon('signin') }}<div><strong>Sign-in pages</strong><span>Top left and large beside the form, with the name.</span></div></li>
+            <li>{{ icon('shield') }}<div><strong>Two-step sign-in</strong><span>Setting up and entering the code.</span></div></li>
+            <li>{{ icon('key') }}<div><strong>Password reset page</strong><span>The page your staff use to reset their own password.</span></div></li>
+            <li>{{ icon('external') }}<div><strong>Browser tab</strong><span>The logo is the tab icon.</span></div></li>
+        </ul>
     </div>
 </div>
 {% endblock %}

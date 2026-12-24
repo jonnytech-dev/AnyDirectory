@@ -6,17 +6,16 @@
     <meta name="robots" content="noindex">
     <meta name="color-scheme" content="dark">
     <title>Sign in - {{ app_name }}</title>
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    {% include "_favicon.html" %}
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_version('style.css') }}">
 </head>
 <body class="auth">
     {% include "_auth_top.html" %}
     <main class="login-container">
         <div class="auth-split">
-            <div class="auth-hero" aria-hidden="true">{{ ad_mark('hero', 'auth-hero-mark') }}</div>
+            <div class="auth-hero" aria-hidden="true">{% if brand.has_logo %}<img class="auth-hero-mark auth-hero-logo" src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="">{% else %}{{ ad_mark('hero', 'auth-hero-mark') }}{% endif %}</div>
             <div class="login-box">
                 <div class="login-header left">
-                    {% if brand.has_logo %}<div class="login-logo">{% include "_brand_logo.html" %}</div>{% endif %}
                     {% if brand.org_name %}<p class="login-org">{{ brand.org_name }}</p>{% endif %}
                     <h1 class="login-title">Sign in</h1>
                 </div>

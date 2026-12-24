@@ -4,7 +4,7 @@ An **integration** is one connection to one directory: a Google Workspace domain
 Active Directory domain, a Microsoft Entra ID tenant or an LDAP server. A **sync rule**
 makes one integration (the destination) follow another (the source).
 
-Open **Integrations** in the top bar. Anyone can see the cards. Only the **Owner** can add,
+Open **Integrations** (the plug icon) in the side navigation. Anyone can see the cards. Only the **Owner** can add,
 change or remove integrations and rules, and each change asks for the Owner's current
 6-digit code. The Owner and Admins can run **Test connection**.
 

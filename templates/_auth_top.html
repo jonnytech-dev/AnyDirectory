@@ -1,6 +1,6 @@
 {% from "_ad_mark.html" import icon %}
 <header class="auth-top">
-    <img class="ad-logo" src="{{ url_for('static', filename='brand/anydirectory-logo-on-dark.svg') }}" alt="anydirectory" width="190" height="38">
+    {% include "_brand_wordmark.html" %}
     <details class="auth-help">
         <summary aria-label="Sign-in help" title="Help">{{ icon('help', 'i i-lg') }}</summary>
         <div class="menu-panel">

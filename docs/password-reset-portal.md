@@ -25,7 +25,7 @@ The Owner sets these in **Settings > Branding**:
 - **Logo:** PNG, JPG, WEBP or GIF, under 2 MB. SVG is refused, because an SVG can carry scripts. The upload is opened as a picture, shrunk to fit 480 x 480 and saved again as a clean PNG, so nothing hidden in the file is kept.
 - **Organization name:** shown under the logo and in the browser tab.
 
-With no logo the page shows the AnyDirectory mark. The same logo and name also appear on the admin sign-in and two-step pages and in the top bar, so staff can see they are on your organization's pages. Without one, those pages show the AnyDirectory mark. The files live in a `branding` folder in the data folder (next to `app.py` unless `ANYDIRECTORY_DATA_DIR` is set) (`logo.png` and `branding.json`). It is left out of git, so every install keeps its own. Back it up with the rest of the folder if you care about it. Deleting that folder resets the page to the placeholder.
+With no logo the page shows the AnyDirectory mark. The same logo and name also appear on the admin sign-in and two-step pages in the side navigation and as the browser tab icon, in place of the AnyDirectory logo, so staff can see they are on your organization's pages. Without one, those pages show the AnyDirectory mark. The files live in a `branding` folder in the data folder (next to `app.py` unless `ANYDIRECTORY_DATA_DIR` is set) (`logo.png` and `branding.json`). It is left out of git, so every install keeps its own. Back it up with the rest of the folder if you care about it. Deleting that folder resets the page to the placeholder.
 
 ## Who can use it
 

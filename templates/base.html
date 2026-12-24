@@ -1,4 +1,4 @@
-{% from "_ad_mark.html" import icon %}<!DOCTYPE html>
+{% from "_ad_mark.html" import icon, ad_mark %}<!DOCTYPE html>
 <html lang="en">
 <head>
     <meta charset="UTF-8">
@@ -6,43 +6,45 @@
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <meta name="color-scheme" content="dark">
     <title>{% block title %}{{ app_name }}{% endblock %}</title>
-    <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='favicon.svg') }}">
+    {% include "_favicon.html" %}
     <link rel="preload" href="{{ url_for('static', filename='fonts/outfit-latin-wght.woff2') }}" as="font" type="font/woff2" crossorigin>
     <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_version('style.css') }}">
 </head>
-<body class="{% block body_class %}{% endblock %}">
+<body class="{% if session.get('username') %}has-sidenav {% endif %}{% block body_class %}{% endblock %}">
     <a class="sr-only" href="#main">Skip to content</a>
-    <header class="topbar">
-        <div class="brand">
-            <a class="brand-home" href="{{ url_for('pages.overview') }}" aria-label="{{ app_name }} home">
-                <img class="ad-logo" src="{{ url_for('static', filename='brand/anydirectory-logo-on-dark.svg') }}" alt="anydirectory" width="170" height="34">
+    {% if session.get('username') %}
+    {% set ep = request.endpoint or '' %}
+    {% set uname = session.get('username', '') %}
+    {# Left navigation: icons only; each name shows on hover or focus, and screen readers hear it #}
+    <aside class="sidenav">
+        <a class="side-brand" href="{{ url_for('pages.overview') }}" aria-label="{{ brand.org_name or app_name }} home">
+            {% if brand.has_logo %}<img class="side-logo" src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="">
+            {% else %}{{ ad_mark('nav', 'side-mark') }}{% endif %}
+            <span class="side-tip" aria-hidden="true">{{ brand.org_name or app_name }}</span>
+        </a>
+        <nav class="side-links" aria-label="Main">
+            {% for endpoint, label, ic, matches in [
+                ('pages.overview', 'Overview', 'home', ('pages.overview', 'dashboard')),
+                ('pages.directory', 'Directory', 'users', ('pages.directory',)),
+                ('pages.integrations', 'Integrations', 'plug', ('pages.integrations',)),
+                ('pages.activity', 'Activity', 'activity', ('pages.activity',)),
+            ] %}
+            {% set on = ep in matches %}
+            <a href="{{ url_for(endpoint) }}" class="side-link{% if on %} active{% endif %}" aria-label="{{ label }}"{% if on %} aria-current="page"{% endif %}>
+                {{ icon(ic, 'i') }}<span class="side-tip" aria-hidden="true">{{ label }}</span>
             </a>
-            {% if brand.has_logo or brand.org_name %}
-            <div class="brand-org">
-                {% if brand.has_logo %}<img class="logo-img" src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="{{ brand.org_name or 'Logo' }}">{% endif %}
-                {% if brand.org_name %}<span class="navbar-subtitle">{{ brand.org_name }}</span>{% endif %}
-            </div>
-            {% endif %}
-        </div>
-
-        {% if session.get('username') %}
-        {% set ep = request.endpoint or '' %}
-        <nav class="tabs-main" aria-label="Main">
-            <a href="{{ url_for('pages.overview') }}" class="{% if ep in ('pages.overview', 'dashboard') %}active{% endif %}" {% if ep in ('pages.overview', 'dashboard') %}aria-current="page"{% endif %}>Overview</a>
-            <a href="{{ url_for('pages.directory') }}" class="{% if ep == 'pages.directory' %}active{% endif %}" {% if ep == 'pages.directory' %}aria-current="page"{% endif %}>Directory</a>
-            <a href="{{ url_for('pages.integrations') }}" class="{% if ep == 'pages.integrations' %}active{% endif %}" {% if ep == 'pages.integrations' %}aria-current="page"{% endif %}>Integrations</a>
-            <a href="{{ url_for('pages.activity') }}" class="{% if ep == 'pages.activity' %}active{% endif %}" {% if ep == 'pages.activity' %}aria-current="page"{% endif %}>Activity</a>
+            {% endfor %}
         </nav>
-
-        <div class="top-actions">
-            <a href="{{ url_for('how_it_works') }}" class="icon-btn {% if ep == 'how_it_works' %}active{% endif %}" aria-label="Help: how it works" title="Help">{{ icon('help', 'i i-lg') }}</a>
-            <a href="{{ url_for('settings_profile') }}" class="icon-btn {% if ep.startswith('settings') %}active{% endif %}" aria-label="Settings" title="Settings">{{ icon('gear', 'i i-lg') }}</a>
-            <span class="top-sep" aria-hidden="true"></span>
-            {% set uname = session.get('username', '') %}
-            <details class="account-menu">
+        <div class="side-bottom">
+            <a href="{{ url_for('how_it_works') }}" class="side-link{% if ep == 'how_it_works' %} active{% endif %}" aria-label="Help: how it works"{% if ep == 'how_it_works' %} aria-current="page"{% endif %}>
+                {{ icon('help', 'i') }}<span class="side-tip" aria-hidden="true">Help</span>
+            </a>
+            <a href="{{ url_for('settings_profile') }}" class="side-link{% if ep.startswith('settings') %} active{% endif %}" aria-label="Settings"{% if ep.startswith('settings') %} aria-current="page"{% endif %}>
+                {{ icon('gear', 'i') }}<span class="side-tip" aria-hidden="true">Settings</span>
+            </a>
+            <details class="account-menu side-account">
                 <summary aria-label="Account menu">
                     <span class="account-avatar">{{ (uname[:2] if uname else '?')|upper }}</span>
-                    {{ icon('chevron-down', 'i i-sm') }}
                 </summary>
                 <div class="menu-panel" role="menu">
                     <div class="menu-head"><strong>{{ uname }}</strong><span>{{ 'Demo mode' if demo_mode else 'Live mode' }}</span></div>
@@ -52,11 +54,18 @@
                 </div>
             </details>
         </div>
-        {% else %}
+    </aside>
+    {% else %}
+    <header class="topbar">
+        <div class="brand">
+            <a class="brand-home" href="{{ url_for('pages.overview') }}" aria-label="{{ brand.org_name or app_name }} home">
+                {% include "_brand_wordmark.html" %}
+            </a>
+        </div>
         <span></span>
         <div class="top-actions"><a class="btn btn-sm" href="{{ url_for('login') }}">Sign in</a></div>
-        {% endif %}
     </header>
+    {% endif %}
 
     {% if demo_mode %}
     <div class="demo-banner" role="status">

@@ -1,0 +1,3 @@
+{# Top-left logo on pages without the side navigation: the organization's logo when one is set, otherwise AnyDirectory's #}
+{% if brand.has_logo %}<img class="ad-logo org-logo" src="{{ url_for('public_brand_logo') }}?v={{ brand.logo_version }}" alt="{{ brand.org_name or 'Logo' }}">
+{% else %}<img class="ad-logo" src="{{ url_for('static', filename='brand/anydirectory-logo-on-dark.svg') }}" alt="anydirectory" width="190" height="38">{% endif %}

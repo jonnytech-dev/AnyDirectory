@@ -5,7 +5,7 @@
 {% block content %}
 <div class="container settings">
     <h1 class="page-title">Settings</h1>
-    <p class="page-subtitle">Your profile{% if caps.see_accounts %}, the accounts that use {{ app_name }}{% endif %}{% if caps.manage_roles %}, roles{% endif %}{% if caps.see_ignored %}, the ignore list{% endif %}{% if caps.manage_branding %}, the logo on the password reset page{% endif %}. Directory connections, sync rules{% if caps.manage_connection %} and the Demo / Live switch{% endif %} are on the Integrations page.</p>
+    <p class="page-subtitle">Your profile{% if caps.see_accounts %}, the accounts that use {{ app_name }}{% endif %}{% if caps.manage_roles %}, roles{% endif %}{% if caps.see_ignored %}, the ignore list{% endif %}{% if caps.manage_branding %}, your logo and organization name{% endif %}. Directory connections, sync rules{% if caps.manage_connection %} and the Demo / Live switch{% endif %} are on the Integrations page.</p>
 
     <nav class="settings-tabs" aria-label="Settings sections">
         <a href="{{ url_for('settings_profile') }}" class="{% if tab == 'profile' %}active{% endif %}">Profile</a>

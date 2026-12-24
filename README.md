@@ -80,7 +80,7 @@ with Google Workspace:
 | **Roles** | One Owner, Admins, and your own roles (such as "Help Desk") that can only do what you allow. The server checks every action, not just the buttons. |
 | **Two-step sign-in** | Everyone uses an authenticator app. Lockouts, recovery codes and automatic sign-out are built in. |
 | **Password reset page** | A separate page where staff reset their own password with a code sent to their work email. It sets the new password in Google and AD at once. |
-| **Branding** | Add your organization's name and logo. They show on the Overview, the top bar and the password reset page. |
+| **Branding** | Add your organization's name and logo. The logo replaces the AnyDirectory logo: in the side navigation, on the sign-in pages, as the browser tab icon, and on the password reset page. |
 | **Docker** | A small, locked-down image with a health check. No secrets are stored inside it. |
 
 ### Supported directories
@@ -350,7 +350,7 @@ More in [docs/troubleshooting.md](docs/troubleshooting.md).
 4. **Back up and apply.** Your Google data is saved first, and every step is logged.
 
 New AD accounts get a random password, marked **Password never expires** (nobody is asked to change it at next sign-in). It is
-emailed to the person or shown to you once, and never saved in the logs. The app also has a built-in **How It Works** page (the **?** in the top bar).
+emailed to the person or shown to you once, and never saved in the logs. The app also has a built-in **How It Works** page (the **?** at the bottom of the side navigation).
 
 ## Security
 

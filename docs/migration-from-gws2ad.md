@@ -42,7 +42,7 @@ File names (`gw2ad.db`, `secrets.json.enc`) were kept on purpose so nothing has 
 
 ## Interface changes
 
-The single dashboard became four pages in the top bar:
+The single dashboard became four pages in the side navigation (icons on the left; the name shows on hover):
 
 | Page | What moved there |
 |---|---|
