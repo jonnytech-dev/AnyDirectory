@@ -63,12 +63,12 @@
     async function loadCounts() {
         try {
             const s = await api('GET', `/api/v2/directory/summary?integration=${encodeURIComponent(state.integration)}`);
-            // All directories: someone in several directories (same email) counts once
+            // All directories: a user, group or OU found in several directories counts once
             const u = state.integration === 'all' && s.unique ? s.unique : s.totals;
             $('cUsers').textContent = u.users.toLocaleString();
             $('cGroups').textContent = u.groups.toLocaleString();
             const noOus = s.integrations.every(i => i.ous === null || i.ous === undefined);
-            $('cOus').textContent = noOus ? '–' : s.totals.ous.toLocaleString();
+            $('cOus').textContent = noOus ? '–' : (state.integration === 'all' && s.unique ? s.unique : s.totals).ous.toLocaleString();
         } catch (e) { ['cUsers', 'cGroups', 'cOus'].forEach(id => { $(id).textContent = ''; }); }
     }
 
@@ -184,7 +184,7 @@
                     <td data-label="Members">${g.member_count === null || g.member_count === undefined ? '–' : g.member_count}</td>
                     <td class="hide-sm" data-label="Description">${esc(g.description || '')}</td><td class="col-actions">${rowMenu(g, i)}</td></tr>`).join('');
             } else {
-                body.innerHTML = d.items.map((o, i) => `<tr><td data-label="Name">${esc(o.name)}${o.protected ? ' <span class="badge">Base</span>' : ''}</td>
+                body.innerHTML = d.items.map((o, i) => `<tr><td data-label="Name">${esc(o.name)}${entriesOf(o).some(e => e.protected) ? ' <span class="badge">Base</span>' : ''}</td>
                     <td data-label="Path">${esc(o.path || '–')}</td><td data-label="Directory">${dirCell(o)}</td>
                     <td data-label="Kind">${o.kind === 'administrative_unit' ? 'Administrative unit' : 'Organizational unit'}</td><td class="col-actions">${rowMenu(o, i)}</td></tr>`).join('');
             }

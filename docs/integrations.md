@@ -20,6 +20,13 @@ change or remove integrations and rules, and each change asks for the Owner's cu
 What a provider cannot do is hidden or explained on the Directory page, and the server
 refuses it anyway (`409`, with the reason) if someone calls the API directly.
 
+With **All directories** chosen, the Directory page shows each user, group and OU once, with an icon
+for every directory it is in. They are matched the way the sync pairs them: users by email; groups by
+email, or by the name the sync gives a Google group in AD (spaces and special characters removed);
+OUs by their path (Google `/Staff` is `/Staff` under the AD base DN). Something found in only one
+directory, such as AD's `Users` and `Groups` OUs, has a row of its own. The menu on a row names the
+directory each Edit or Delete acts on.
+
 ### Adding a user or group to several directories
 
 **Add user** and **Add group** offer **All directories** or one directory, Active Directory included.

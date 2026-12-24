@@ -383,7 +383,7 @@ def directory_summary():
         return err
     per, totals, errors = [], {k: 0 for k in KINDS}, []
     emails = set()
-    unique = {'users': set(), 'groups': set()}
+    seen = {k: [] for k in KINDS}           # every record, to count them the way the list merges them
     for view in views:
         entry = {'id': view.id, 'name': view.name, 'provider': view.provider_type}
         provider = integrations.provider_for(view)
@@ -397,15 +397,15 @@ def directory_summary():
                 totals[kind] += len(items)
                 if kind == 'users':
                     emails.update((u.email or '').lower() for u in items if u.email)
-                if kind in unique:          # same email in two directories = one person / group
-                    unique[kind].update((it.email or '').strip().lower() or f'{view.id}:{it.id}' for it in items)
+                seen[kind].extend(dict(it.to_dict(), integration_id=view.id) for it in items)
             except Exception as e:
                 entry[kind] = None
                 errors.append({'id': view.id, 'name': view.name, 'kind': kind, 'error': str(e)[:200]})
         per.append(entry)
     return jsonify({'totals': totals, 'unique_user_emails': len(emails),
-                    'unique': {k: len(v) for k, v in unique.items()}, 'integrations': per, 'errors': errors,
-                    'aggregation': 'totals add up each directory; unique counts someone in several directories (same email) once.'})
+                    'unique': {k: len(ds.merge_rows(k, v)) for k, v in seen.items()}, 'integrations': per, 'errors': errors,
+                    'aggregation': 'totals add up each directory; unique counts a user, group or OU found in several '
+                                   'directories once (matched the way the sync pairs them).'})
 
 
 @bp.route('/directory/<kind>', methods=['GET'])
@@ -440,7 +440,7 @@ def directory_list(kind):
         if 'dn' in ref and kind == 'ous':
             r['dn'] = ref['dn']
         shown.append(r)
-    # Across directories, one row per person or group (matched by email)
+    # Across directories, one row per user, group or OU (matched the way the sync pairs them)
     shown = ds.merge_rows(kind, shown) if len(views) > 1 else [dict(r, directories=[dict(r)]) for r in shown]
     total = len(shown)
     shown = shown[(page - 1) * per_page: page * per_page]

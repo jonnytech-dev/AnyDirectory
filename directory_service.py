@@ -19,6 +19,8 @@ item is also put on the rule's ignore list so the sync does not delete it
 Every function returns (http_status, body, audit_status, audit_details). The
 caller writes the audit entry, because it knows who is acting.
 """
+import re
+
 from ad_connector import friendly_ad_error
 from providers import Cap, ProviderError, UnsupportedOperation
 
@@ -488,25 +490,56 @@ def filter_rows(kind, rows, q='', ou='', status=''):
     return out
 
 
+def match_keys(kind, r):
+    """
+    What makes two records in different directories the same object, the way the sync pairs them:
+    users by email; groups by email, or by the name the sync gives a Google group in AD
+    (spaces and special characters removed, at most 20 characters, case ignored);
+    OUs by path below the root (Google '/Staff' is AD '/Staff' under the base DN).
+    """
+    if kind == 'users':
+        email = (r.get('email') or '').strip().lower()
+        return [email] if email else []
+    if kind == 'groups':
+        keys = []
+        email = (r.get('email') or '').strip().lower()
+        if email:
+            keys.append(email)
+        name = re.sub(r'[^A-Za-z0-9._-]', '', (r.get('name') or '').replace(' ', ''))[:20].lower()
+        if name:
+            keys.append('name:' + name)
+        return keys
+    if kind == 'ous' and r.get('kind', 'ou') == 'ou':
+        path = (r.get('path') or '').strip()
+        if path.startswith('/'):
+            return ['path:' + (path.rstrip('/') or '/').lower()]
+    return []
+
+
 def merge_rows(kind, rows):
     """
-    One row per person or group across directories: records with the same email
-    (case ignored) are folded into the first one seen, which keeps its own fields
-    and gains 'directories', the full record from each directory in order.
-    Records without an email, and OUs, are never merged: their names alone do not
-    prove they are the same object. Every row, merged or not, carries 'directories'.
+    One row per user, group or OU across directories: records that share a match key
+    (match_keys) are folded into the first one seen, which keeps its own fields and
+    gains 'directories', the full record from each directory in order. Two records
+    from the same directory are never folded together. Every row carries 'directories'.
     """
-    out, by_email = [], {}
+    out, by_key = [], {}
     for r in rows:
-        email = (r.get('email') or '').strip().lower() if kind in ('users', 'groups') else ''
-        if email and email in by_email:
-            by_email[email]['directories'].append(dict(r))
-            continue
-        merged = dict(r)
-        merged['directories'] = [dict(r)]
-        if email:
-            by_email[email] = merged
-        out.append(merged)
+        keys = match_keys(kind, r)
+        target = None
+        for k in keys:
+            row = by_key.get(k)
+            if row is not None and all(d.get('integration_id') != r.get('integration_id') for d in row['directories']):
+                target = row
+                break
+        if target is not None:
+            target['directories'].append(dict(r))
+        else:
+            target = dict(r)
+            target['directories'] = [dict(r)]
+            out.append(target)
+        for k in keys:
+            by_key.setdefault(k, target)
     return out
 
 

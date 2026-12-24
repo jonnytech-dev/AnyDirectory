@@ -316,6 +316,16 @@ def the_directory_lists_every_provider_with_its_name():
     gid = next(d['integration_id'] for r in multi for d in r['directories'] if d['provider'] == 'google_workspace')
     one = H.GET(f'/api/v2/directory/users?per_page=100&integration={gid}').get_json()
     assert all(len(r['directories']) == 1 and r['directories'][0]['integration_id'] == gid for r in one['items'])
+    # Groups and OUs too: one row each, matched the way the sync pairs them, never two from one directory
+    summary = H.GET('/api/v2/directory/summary').get_json()
+    for kind, key in (('groups', 'name'), ('ous', 'path')):
+        rows = H.GET(f'/api/v2/directory/{kind}?per_page=200').get_json()
+        multi = [r for r in rows['items'] if len(r['directories']) > 1]
+        assert multi, f'{kind} found in Google and AD show both directories'
+        for r in rows['items']:
+            assert len({d['integration_id'] for d in r['directories']}) == len(r['directories']), r
+        assert summary['unique'][kind] == rows['total'], (kind, summary['unique'], rows['total'])
+        assert summary['totals'][kind] == sum(len(r['directories']) for r in rows['items']), kind
 
 
 def only_admins_can_export_the_directory():
