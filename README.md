@@ -349,8 +349,8 @@ More in [docs/troubleshooting.md](docs/troubleshooting.md).
 3. **Preview** what would be created, updated, moved or deleted, and who joins or leaves each group.
 4. **Back up and apply.** Your Google data is saved first, and every step is logged.
 
-New AD accounts get a random temporary password. It is emailed to the person or shown to you once, and never saved
-in the logs. The app also has a built-in **How It Works** page (the **?** in the top bar).
+New AD accounts get a random password, marked **Password never expires** (nobody is asked to change it at next sign-in). It is
+emailed to the person or shown to you once, and never saved in the logs. The app also has a built-in **How It Works** page (the **?** in the top bar).
 
 ## Security
 

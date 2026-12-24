@@ -43,6 +43,7 @@ Logs are in `logs/` and each sync prints a timestamped log in the sync dialog; t
 |---|---|
 | Failed to connect | LDAPS must work: `Test-NetConnection <dc> -Port 636`. The DC needs a certificate and this machine must trust it. Check host name, bind DN and password |
 | Sync: `insufficientAccessRights` | The service account lacks rights on the base DN. See [going-live.md](going-live.md#33-delegate-permissions) |
+| Creating a user: `Failed to set 'Password never expires'` / `insufficientAccessRights` | The service account lacks **Unexpire Password** on the domain object itself (not the OU). See step 3 in [going-live.md](going-live.md#33-delegate-permissions) |
 | Root-level users sync, sub-OU users fail, the sub-OU is never created | The **Organizational Unit objects** delegation is missing (a separate checkbox). Pre-creating the OU by hand does not help, since the app also creates a `Users` OU inside it |
 | An OU that Google no longer has is not deleted | It is only deleted when empty. The sync log says `still contains N object(s)`. Check for an ignored user or group, a computer, or another ignored OU inside it. If the log says `Could not delete OU ... insufficientAccessRights`, the delegation lacks "Delete selected objects" for OU objects |
 | Sub-OUs two levels deep fail | The delegation applies to "child objects" only. Re-apply to "This object and all descendant objects" |

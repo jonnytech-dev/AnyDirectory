@@ -120,6 +120,17 @@ add `svc_gws2ad`, then:
 2. Run **Delegate Control** a second time and choose **Create a custom task to delegate** > "Only the following objects in the folder" >
    tick **Organizational Unit objects** with "Create selected objects in this folder" and "Delete selected objects in this folder" (the delete right is how the sync removes empty OUs Google no longer has), then
    grant **Full Control** (or at minimum read/write all properties). The wizard's common tasks do not include OUs, so this second pass is needed.
+3. Grant **Unexpire Password** on the **domain object itself** (for example `DC=corp,DC=example,DC=com`), "This object only".
+   New accounts are marked **Password never expires** and nobody is forced to change their password at next sign-in, and AD
+   checks that right on the domain object, not on the OU, so Full Control of the users is not enough. From an elevated prompt
+   on a domain controller:
+
+   ```powershell
+   dsacls "DC=corp,DC=example,DC=com" /G "CORP\svc_gws2ad:CA;Unexpire Password"
+   ```
+
+   This right only lets the account mark passwords as non-expiring; it gives nothing else in the domain. Without it, creating
+   a user fails with `insufficientAccessRights` at the "Password never expires" step and the half-made account is removed.
 
 Two settings that are easy to get wrong:
 
@@ -128,11 +139,11 @@ Two settings that are easy to get wrong:
 - **Apply to "This object and all descendant objects",** not "child objects". Child objects only reaches one level down, which
   leaves anything nested two or more levels deep outside the permission.
 
-The account needs nothing anywhere else in the domain.
+Apart from that one right on the domain object, the account needs nothing anywhere else in the domain.
 
 **Check it from the app.** **Test connection** on the Active Directory card (and **Run connection check** in the
 Connection mode panel) reads what the service account is allowed to do and lists each item with a tick or a cross:
-creating users, groups and OUs; editing users; enabling new accounts and forcing a password change; setting
+creating users, groups and OUs; editing users; enabling new accounts; marking passwords as never expiring; setting
 passwords; deleting; and changing group members. A cross names the exact right to grant. The check only reads.
 Items it cannot check (for example, no group exists yet) show as "not checked", never as missing. A missing right
 also stops **Go Live**, because the first create or sync would fail.
@@ -153,7 +164,7 @@ A special case with its own steps (log on as a batch job via GPO, NTFS rights). 
 
 ## Part 4. Email (optional but useful)
 
-New AD users get a temporary password. If the sync preview's **Email notifications** switch is on, the app emails it to the person; if
+New AD users get a random password that does not expire. If the sync preview's **Email notifications** switch is on, the app emails it to the person; if
 off, the sync shows each password once on screen.
 
 - Use a **dedicated mailbox** (for example `it-noreply@example.com`), not a personal one, so a leaked credential can only send as that one address.

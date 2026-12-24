@@ -51,6 +51,11 @@ def friendly_ad_error(raw):
         why = "Active Directory refused the request"
     return f"{why}. [{text[:300]}]"
 
+# userAccountControl for an enabled account, and for one whose password never expires
+UAC_NORMAL_ACCOUNT = 0x0200
+UAC_DONT_EXPIRE_PASSWORD = 0x10000
+UAC_NEW_USER = UAC_NORMAL_ACCOUNT | UAC_DONT_EXPIRE_PASSWORD     # 66048
+
 class ADConnector:
     """Active Directory LDAP connector"""
     
@@ -499,9 +504,9 @@ class ADConnector:
         nested one level inside a mirrored copy of GWS's real OU
         hierarchy, rooted at an OU matching that top-level name. Any
         missing OUs along the way are created automatically.
-        password: if given (dashboard), that password is set and the person is NOT forced to
-        change it, matching Google. If not given (sync), a random temp password is set and
-        the person must change it at next logon.
+        password: if given (dashboard), that password is set; if not (sync), a random one is set
+        and returned. Either way the person is NOT forced to change it at next logon, and the
+        account is marked 'Password never expires' (UAC_NEW_USER).
         If anything fails after the account object exists, the half-made account is deleted
         again, so a failed create never leaves a partial user behind.
         Returns (success, temp_password, error_message)
@@ -553,12 +558,20 @@ class ADConnector:
             if not self.conn.modify(user_dn, {'unicodePwd': [(MODIFY_REPLACE, [pwd_value])]}):
                 return self._abort_create(created_dn, f"Failed to set password: {self.conn.result}")
             
-            # Force password change at next logon, enable account
-            if not self.conn.modify(user_dn, {
-                'pwdLastSet': [(MODIFY_REPLACE, ['0' if not password else '-1'])],
-                'userAccountControl': [(MODIFY_REPLACE, ['512'])],
-            }):
+            # Enable the account, then mark its password as never expiring. pwdLastSet is never written:
+            # setting the password above already stamped it with the current time, so nobody has to
+            # change it at next logon. (Writing -1 there, or 0 to force a change, needs rights a
+            # delegated account usually lacks.)
+            if not self.conn.modify(user_dn, {'userAccountControl': [(MODIFY_REPLACE, [str(UAC_NORMAL_ACCOUNT)])]}):
                 return self._abort_create(created_dn, f"Failed to enable account: {self.conn.result}")
+            if not self.conn.modify(user_dn, {'userAccountControl': [(MODIFY_REPLACE, [str(UAC_NEW_USER)])]}):
+                raw = f"Failed to set 'Password never expires': {self.conn.result}"
+                reason = None
+                if 'insufficient' in raw.lower():
+                    reason = ("The sync account may not turn on 'Password never expires'. Active Directory needs the "
+                              "'Unexpire Password' right for that, granted on the domain itself (see Test connection on "
+                              f"the Integrations page). [{raw[:300]}]")
+                return self._abort_create(created_dn, raw, reason)
             
             print(f"[CREATE] User: {email}")
             return True, temp_password, None
@@ -567,9 +580,9 @@ class ADConnector:
                 return self._abort_create(created_dn, str(e))
             return False, None, friendly_ad_error(e)
 
-    def _abort_create(self, dn, what):
+    def _abort_create(self, dn, what, reason=None):
         """Deletes a half-made account and reports why it failed (and whether the clean-up worked)"""
-        reason = friendly_ad_error(what)
+        reason = reason or friendly_ad_error(what)
         try:
             if self.conn.delete(dn):
                 return False, None, reason

@@ -131,6 +131,63 @@ def t_password_policy_errors_are_unchanged():
     assert 'password policy' in A.friendly_ad_error('constraintViolation 0000052D: unicodePwd')
 
 
+
+class StrictDC:
+    """Records every write. Refuses any pwdLastSet write, and, when told to, 'Password never expires'
+    (like a DC where the account lacks "Unexpire Password" on the domain)."""
+    def __init__(self, refuse_never_expires=False):
+        self.writes, self.result, self.closed, self.refuse = [], {}, False, refuse_never_expires
+
+    def add(self, dn, classes, attrs):
+        self.writes.append(('add', dn, dict(attrs)))
+        return True
+
+    def modify(self, dn, changes):
+        self.writes.append(('modify', dn, {k: v[0][1] for k, v in changes.items()}))
+        uac = changes.get('userAccountControl', [(None, [None])])[0][1]
+        if 'pwdLastSet' in changes or (self.refuse and uac == ['66048']):
+            self.result = {'result': 50, 'description': 'insufficientAccessRights'}
+            return False
+        return True
+
+    def delete(self, dn):
+        self.writes.append(('delete', dn, {}))
+        return True
+
+
+def _creator(**dc):
+    c = A.ADConnector.__new__(A.ADConnector)
+    c.cfg = dict(_config.AD_CONFIG)
+    c.conn = StrictDC(**dc)
+    c._last_used = A.time.monotonic()
+    c._resolve_users_container_dn = lambda path, root: ('OU=Users,DC=example,DC=org', None)
+    return c
+
+
+def _uac_writes(c):
+    return [w[2]['userAccountControl'] for w in c.conn.writes if w[0] == 'modify' and 'userAccountControl' in w[2]]
+
+def t_a_user_with_a_chosen_password_never_expires_and_need_not_change_it():
+    c = _creator()
+    ok, _temp, error = c.create_user('ana@example.org', 'Ana', 'Diaz', password='Corr3ct-Horse-Battery')
+    assert ok and error is None, error
+    written = [w[2] for w in c.conn.writes if w[0] == 'modify']
+    assert not any('pwdLastSet' in w for w in written), written            # no forced change at next logon
+    assert _uac_writes(c) == [['512'], ['66048']], _uac_writes(c)           # enabled, then 'Password never expires'
+    assert not any(w[0] == 'delete' for w in c.conn.writes)
+
+def t_a_sync_created_user_is_treated_the_same():
+    c = _creator()
+    ok, temp, error = c.create_user('ben@example.org', 'Ben', 'Ortiz')
+    assert ok and temp and error is None, error
+    assert _uac_writes(c) == [['512'], ['66048']], _uac_writes(c)
+
+def t_without_the_right_the_account_is_removed_and_the_right_is_named():
+    c = _creator(refuse_never_expires=True)
+    ok, _temp, error = c.create_user('cy@example.org', 'Cy', 'Lee', password='Corr3ct-Horse-Battery')
+    assert not ok and 'Unexpire Password' in error and 'insufficientAccessRights' in error, error
+    assert c.conn.writes[-1][0] == 'delete'                                # no half-made account left behind
+
 CHECKS = [(k[2:].replace('_', ' ').capitalize(), v) for k, v in list(globals().items()) if k.startswith('t_') and callable(v)]
 
 if __name__ == '__main__':

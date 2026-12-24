@@ -18,6 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import ad_permissions as P
 
 BASE = 'OU=AnyDirectory,DC=corp,DC=example,DC=com'
+DOMAIN = 'DC=corp,DC=example,DC=com'
 SVC_DN = 'CN=svc_anydirectory,OU=Service Accounts,DC=corp,DC=example,DC=com'
 SVC_SID = 'S-1-5-21-1000-2000-3000-1105'
 DELEGATES_SID = 'S-1-5-21-1000-2000-3000-1200'          # a group the service account is in
@@ -71,7 +72,10 @@ def delegated_like_the_wizard(sid=DELEGATES_SID):
 # ------------------------------------------------------------------ a stand-in domain controller
 class FakeDC:
     def __init__(self, sd_blob, children=(b'user', b'group', b'organizationalUnit'), user_fields=ALL_USER_FIELDS,
-                 group_fields=(b'member', b'description'), groups_of_svc=(DELEGATES_SID,), users=True, groups=True):
+                 group_fields=(b'member', b'description'), groups_of_svc=(DELEGATES_SID,), users=True, groups=True,
+                 domain_sd='default'):
+        # The domain object: by default "Unexpire Password" on it for the delegated group, this object only
+        self.domain_sd = sd(ace(DELEGATES_SID, P.DS_CONTROL_ACCESS, obj=P.UNEXPIRE_PASSWORD)) if domain_sd == 'default' else domain_sd
         self.sd, self.children, self.user_fields, self.group_fields = sd_blob, list(children), list(user_fields), list(group_fields)
         self.tokens, self.users, self.groups = [sid_bytes(s) for s in groups_of_svc], users, groups
         self.calls, self.response = [], []
@@ -90,6 +94,9 @@ class FakeDC:
             if self.sd is not None:
                 raw['nTSecurityDescriptor'] = [self.sd]
             r = [{'type': 'searchResEntry', 'dn': BASE, 'raw_attributes': raw}]
+        elif base == DOMAIN and attrs == {'ntsecuritydescriptor'}:
+            r = [] if self.domain_sd is None else [{'type': 'searchResEntry', 'dn': DOMAIN,
+                                                    'raw_attributes': {'nTSecurityDescriptor': [self.domain_sd]}}]
         elif 'objectcategory=person' in flt.lower() and self.users:
             r = [{'type': 'searchResEntry', 'dn': SVC_DN, 'raw_attributes': {'allowedAttributesEffective': [b'description']}},
                  {'type': 'searchResEntry', 'dn': 'CN=Ana,OU=Users,' + BASE, 'raw_attributes': {'allowedAttributesEffective': self.user_fields}}]
@@ -122,19 +129,29 @@ def t_sids_and_guids_read_back_exactly():
 def t_a_fully_delegated_account_passes_everything():
     r = run(FakeDC(delegated_like_the_wizard()))
     assert all(s == 'ok' for s, _ in r.values()), r
-    assert len(r) == 6
+    assert len(r) == 7
 
 def t_the_missing_enable_right_from_the_real_error_is_named():
-    fields = [f for f in ALL_USER_FIELDS if f not in (b'userAccountControl', b'pwdLastSet')]
+    fields = [f for f in ALL_USER_FIELDS if f != b'userAccountControl']
     r = run(FakeDC(delegated_like_the_wizard(), user_fields=fields))
-    status, detail = r['Enable new accounts and force a password change']
-    assert status == 'missing' and 'userAccountControl' in detail and 'pwdLastSet' in detail, detail
+    status, detail = r['Enable new accounts']
+    assert status == 'missing' and 'userAccountControl' in detail and 'pwdLastSet' not in detail, detail
     assert r['Edit users'][0] == 'ok'
 
 def t_no_reset_password_right_is_reported():
     blob = sd(ace(DELEGATES_SID, FULL & ~P.DS_CONTROL_ACCESS, flags=P.CONTAINER_INHERIT | P.INHERIT_ONLY, inh=P.USER_CLASS))
     status, detail = run(FakeDC(blob))['Set and reset passwords']
     assert status == 'missing' and 'Reset password' in detail, detail
+
+def t_never_expiring_passwords_need_unexpire_password_on_the_domain_object():
+    # Full Control of the users below the base DN is not enough: AD checks the domain object itself
+    status, detail = run(FakeDC(delegated_like_the_wizard(), domain_sd=sd()))['Set passwords to never expire']
+    assert status == 'missing' and 'Unexpire Password' in detail and DOMAIN in detail, detail
+    # Granted only to the objects below the domain (inherit-only) does not count either
+    blob = sd(ace(DELEGATES_SID, P.DS_CONTROL_ACCESS, flags=P.CONTAINER_INHERIT | P.INHERIT_ONLY, obj=P.UNEXPIRE_PASSWORD))
+    assert run(FakeDC(delegated_like_the_wizard(), domain_sd=blob))['Set passwords to never expire'][0] == 'missing'
+    assert run(FakeDC(delegated_like_the_wizard()))['Set passwords to never expire'][0] == 'ok'
+    assert run(FakeDC(delegated_like_the_wizard(), domain_sd=None))['Set passwords to never expire'][0] == 'unknown'
 
 def t_rights_given_to_someone_else_do_not_count():
     status, _ = run(FakeDC(delegated_like_the_wizard(sid=OTHER_SID)))['Set and reset passwords']

@@ -39,7 +39,7 @@ Only the Owner can change it, with their current 6-digit code, and Live only tur
 1. **Pull from Google:** all users, groups, group members and org units.
 2. **Pull from AD:** all users and groups under the base DN.
 3. **Groups.** In Google but not AD: created, in the `Groups` OU under the base DN. Description changed: updated. Same: skipped.
-4. **Users.** In Google but not AD: created with a random temporary password, in an OU mirroring their Google OU, and a welcome
+4. **Users.** In Google but not AD: created with a random password (marked "Password never expires", no change forced at next sign-in), in an OU mirroring their Google OU, and a welcome
    email is sent if email is on. Name changed: updated. Moved to another Google OU: moved in AD (creating the OUs on the way).
 5. **Group membership.** AD is re-read first, so groups created a moment ago are filled right away. Anyone in the Google group but not
    the AD group is **added**. Anyone in the AD group but not the Google group is **removed**. AD membership always ends up matching Google.

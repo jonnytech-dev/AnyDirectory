@@ -82,7 +82,7 @@ IMPORTANT - This password is for signing into your on-premise computer (Windows 
 
 If you want, you can use the same password as your Gmail/Google account for consistency. Just let IT know and we can update it.
 
-For security, if this is a temporary password, you'll be required to change it the first time you sign in to a Windows computer.
+This password does not expire. You can change it yourself at any time (on a Windows computer, press Ctrl+Alt+Delete and choose Change a password).
 
 Questions? Contact IT.
 

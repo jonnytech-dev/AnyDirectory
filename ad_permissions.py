@@ -29,6 +29,7 @@ USER_CLASS = uuid.UUID('bf967aba-0de6-11d0-a285-00aa003049e2')
 GROUP_CLASS = uuid.UUID('bf967a9c-0de6-11d0-a285-00aa003049e2')
 OU_CLASS = uuid.UUID('bf967aa5-0de6-11d0-a285-00aa003049e2')
 RESET_PASSWORD = uuid.UUID('00299570-246d-11d0-a768-00aa006e0529')   # extended right "Reset Password"
+UNEXPIRE_PASSWORD = uuid.UUID('ccc2dc7d-a6ad-4a7a-8846-c04e3cc53501')  # extended right "Unexpire Password"
 
 # Access mask bits
 DS_DELETE_CHILD = 0x00000002
@@ -46,7 +47,7 @@ ADMIN_SIDS = {'S-1-5-32-544'}           # BUILTIN\Administrators
 ADMIN_RIDS = {'512', '519'}             # Domain Admins, Enterprise Admins
 
 USER_FIELDS = ['givenName', 'sn', 'displayName', 'mail', 'userPrincipalName', 'sAMAccountName']
-ENABLE_FIELDS = ['userAccountControl', 'pwdLastSet']
+ENABLE_FIELDS = ['userAccountControl']
 GROUP_FIELDS = ['member', 'description']
 
 
@@ -226,7 +227,7 @@ def check(ad):
     except Exception:
         pass
     for label, fields, hint in (('Edit users', USER_FIELDS, 'names, email and sign-in name'),
-                                ('Enable new accounts and force a password change', ENABLE_FIELDS, None)):
+                                ('Enable new accounts', ENABLE_FIELDS, None)):
         if user_fields is None:
             out.append((label, 'unknown', 'There is no user under the base DN yet to check against.'))
             continue
@@ -256,6 +257,35 @@ def check(ad):
 
     can_reset = bool(sids) and granted(aces, sids, DS_CONTROL_ACCESS, RESET_PASSWORD, descendant_class=USER_CLASS)
     from_acl('Set and reset passwords', can_reset, 'set and reset passwords')
+
+    # 'Password never expires' on new accounts: AD checks "Unexpire Password" on the domain object itself
+    domain = base
+    try:
+        domain = conn.server.info.other.get('defaultNamingContext', [base])[0]
+    except Exception:
+        pass
+    dom_aces = (aces or None) if domain.lower() == base.lower() else None    # None: could not be read
+    if domain.lower() != base.lower():
+        try:
+            from ldap3.protocol.microsoft import security_descriptor_control
+            found = _entries(conn, domain, '(objectClass=*)', ['nTSecurityDescriptor'],
+                             controls=security_descriptor_control(sdflags=0x04))
+            sd = _raw(found[0], 'nTSecurityDescriptor') if found else []
+            dom_aces = parse_dacl(sd[0]) if sd else None
+        except Exception:
+            dom_aces = None
+    label = 'Set passwords to never expire'
+    if admin:
+        out.append((label, 'ok', 'The service account is in an administrators group, so it can. '
+                                 'A limited account delegated on the base DN is safer.'))
+    elif not sids or dom_aces is None:
+        out.append((label, 'unknown', f'The permission list of the domain ({domain}) could not be read to check this.'))
+    elif granted(dom_aces, sids, DS_CONTROL_ACCESS, UNEXPIRE_PASSWORD, on_container=True):
+        out.append((label, 'ok', "Can mark new accounts 'Password never expires'."))
+    else:
+        out.append((label, 'missing', f"New accounts are marked 'Password never expires', which needs the "
+                                      f'"Unexpire Password" right on the domain object {domain} itself (not only on the '
+                                      f'base DN). Grant it there to the service account, for this object only.'))
 
     def can_delete(cls):
         return bool(sids) and (granted(aces, sids, DELETE, descendant_class=cls)
