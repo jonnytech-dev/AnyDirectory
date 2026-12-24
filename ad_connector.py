@@ -269,14 +269,25 @@ class ADConnector:
         """
         safe = escape_filter_chars(email or '')
         for entry in self._checked_search(f'(|(mail={safe})(userPrincipalName={safe}))', ['adminCount', 'memberOf']):
-            attrs = entry.entry_attributes_as_dict
-            groups = [self._cn(g) for g in attrs.get('memberOf') or [] if self.is_protected_name(self._cn(g))]
-            if groups:
-                return f'is in the Active Directory group {groups[0]}'
-            if self._first(attrs, 'adminCount') == '1':
-                return ('is marked by Active Directory as an administrator account '
-                        '(adminCount=1: it is, or was, in an administrator group, perhaps through another group)')
+            why = self._user_reason(entry.entry_attributes_as_dict)
+            if why:
+                return why
         return None
+
+    @classmethod
+    def _user_reason(cls, attrs):
+        """Why AD treats an account as an administrator, from its attributes, or None"""
+        groups = [cls._cn(g) for g in attrs.get('memberOf') or [] if cls.is_protected_name(cls._cn(g))]
+        if groups:
+            return f'is in the Active Directory group {groups[0]}'
+        if cls._first(attrs, 'adminCount') == '1':
+            return ('is marked by Active Directory as an administrator account '
+                    '(adminCount=1: it is, or was, in an administrator group, perhaps through another group)')
+        return None
+
+    def protected_user_reason_of(self, user):
+        """For a user from get_all_users: why a sync must not delete it, or None"""
+        return user.get('protected') or None
 
     def is_protected_user(self, email):
         """True for an administrator account (see protected_user_reason). Raises if AD cannot be read."""
@@ -495,7 +506,8 @@ class ADConnector:
             found = self._search_all(
                 self.cfg['base_dn'],
                 '(&(objectCategory=person)(objectClass=user))',
-                ['mail', 'userPrincipalName', 'givenName', 'sn', 'displayName', 'sAMAccountName', 'userAccountControl']
+                ['mail', 'userPrincipalName', 'givenName', 'sn', 'displayName', 'sAMAccountName', 'userAccountControl',
+                 'adminCount', 'memberOf']
             )
 
             for entry in found:
@@ -518,6 +530,8 @@ class ADConnector:
                         'dn': entry.entry_dn,
                         # ACCOUNTDISABLE is bit 2 of userAccountControl
                         'disabled': bool(int((entry.entry_attributes_as_dict.get('userAccountControl') or [0])[0] or 0) & 2),
+                        # Why AD treats it as an administrator, if it does: a sync never deletes it
+                        'protected': self._user_reason(entry.entry_attributes_as_dict) or '',
                     })
             
             return users

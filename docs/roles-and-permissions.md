@@ -69,8 +69,10 @@ The error always says what and why, in the same words on every route:
 | 404, unknown group | Nothing was changed: team@example.com is not the main address of a group here (use the group's main email address, or refresh the page if the group is new). |
 | 502, not checked | Nothing was changed: Active Directory could not be asked whether maria@example.com is an administrator account (the base DN ... was not found in Active Directory; check the base DN in the AD settings). Try again, or ask the Owner. |
 
-**The sync leaves protected AD groups alone**, for everyone: it never changes their members or description and never
-deletes them. The preview lists them under *Left alone: protected in ...* with the reason. Change them in AD itself. Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
+**The sync leaves protected AD accounts and groups alone**, for everyone. It never deletes an administrator account,
+however its Google account disappeared (deleted in Google's own console, or while a sync rule was off). It never changes
+a protected group's members or description and never deletes it. The preview lists them under *Left alone: protected
+in ...* with the reason. Change them in AD itself. Items created only in a destination go on that sync rule's ignore list. Microsoft Entra ID and LDAP connections are read-only in this version.
 
 Everyone who can sign in can **view** the Overview and Directory. Buttons a person cannot use are hidden, and the server refuses the request
 anyway if someone calls the API directly. That is tested for every account type against every route.

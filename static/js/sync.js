@@ -128,7 +128,7 @@
             if (ousDel.length) body += sub(`Organizational units (${ousDel.length})`, 'deleted only if still empty') + rows(ousDel.map(o => row('sp-del', e(o.name), e(o.dn), btnFor('keep', { type: 'ou', identifier: o.identifier, name: o.name }))));
             html += section('sp-sec-delete', `Will be deleted from ${e(dest)}`, nDelete, body, true);
         }
-        const guarded = p.protected_groups || [];
+        const guarded = (p.protected_users || []).concat(p.protected_groups || []);
         if (guarded.length) html += section('sp-sec-held', `Left alone: protected in ${e(dest)}`, guarded.length, rows(guarded.map(g => row('sp-held', e(g.name), e(g.detail)))), true);
         if (ousHeld.length) html += section('sp-sec-held', 'Not deleted yet: still in use', ousHeld.length, rows(ousHeld.map(o => row('sp-held', e(o.name), `${e(o.dn)}<br>Still holds ${o.remaining} object${o.remaining > 1 ? 's' : ''}.`))), true);
         if (nCreate) {

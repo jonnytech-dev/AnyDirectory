@@ -294,6 +294,9 @@ class MockADConnector(ADConnector):
             return 'is in the Active Directory group Domain Admins'
         return None
 
+    def protected_user_reason_of(self, user):
+        return self.protected_user_reason((user or {}).get('email'))
+
     def protected_group_reason(self, sam_name):
         """A built-in admin group's name, or a sample group marked protected (as adminCount=1 would)"""
         with _lock:

@@ -22,8 +22,8 @@ is checked too, without anyone remembering to write a test for it.
      unknown group is a 404 and a directory that does not answer a 502. An alias or
      ID is checked as the account it names, a Google group as the AD group it syncs
      to (a rename too), every AD a Google connection syncs to is asked, an AD
-     search that fails is never "not an admin", and the sync leaves protected AD
-     groups alone.
+     search that fails is never "not an admin", and the sync never deletes a
+     protected AD account or changes a protected AD group.
 
 No Google, AD or network. Run it from the project folder:
     python tests/test_security_sweep.py
@@ -783,6 +783,34 @@ def the_sync_leaves_protected_ad_groups_alone():
     mock_connectors.reset_demo_data()
 
 
+def the_sync_never_deletes_a_protected_ad_account():
+    """However the Google account went (Google's own console, or while a rule was off), AD keeps the administrator"""
+    import mock_connectors
+    from sync_engine import SyncEngine
+    mock_connectors.reset_demo_data()
+    gws, ad = mock_connectors.get_mock_gws(), mock_connectors.get_mock_ad()
+    gws.users = [u for u in gws.users if u['email'].lower() != ADMIN_USER]       # gone from Google
+    H.sign_in('admin')
+    p = H.api('GET', '/api/sync-preview').get_json()
+    assert 'error' not in p, p
+    found = {u['name']: u for u in p['protected_users']}
+    assert found.get(ADMIN_USER, {}).get('detail') == ('The sync leaves it alone (not deleted): it is in the Active Directory '
+                                                      'group Domain Admins.'), p['protected_users']
+    assert not any(u['email'] == ADMIN_USER for u in p['users_to_delete']), p['users_to_delete']
+    assert any(u['email'] == 'old.contractor@example.com' for u in p['users_to_delete']), 'an ordinary account still goes'
+    r = H.api('POST', '/api/sync')
+    assert r.status_code == 200 and r.get_json()['success'], r.get_json()
+    assert ad.has_user(ADMIN_USER), 'the administrator account is still in AD'
+    assert not ad.has_user('old.contractor@example.com'), 'the ordinary account was deleted'
+    with app.app_context():
+        engine = SyncEngine()
+        engine.sync()
+    lines = [l.split('] ', 1)[1] for l in engine.sync_log if f"[SKIP] User '{ADMIN_USER}'" in l]
+    assert lines == [f"[SKIP] User '{ADMIN_USER}' is in the Active Directory group Domain Admins: the sync leaves it alone "
+                     "(not deleted). Change it in Active Directory itself."], lines
+    mock_connectors.reset_demo_data()
+
+
 def _add_rule(source_id, destination_id, name):
     with app.app_context():
         from database import SyncRule, db
@@ -909,6 +937,7 @@ steps = [
     ('a group that syncs to a protected AD group is refused', a_group_that_syncs_to_a_protected_ad_group_is_refused),
     ('an AD search that fails never reads as "not an admin"', an_ad_search_that_fails_never_reads_as_not_an_admin),
     ('the sync leaves protected AD groups alone', the_sync_leaves_protected_ad_groups_alone),
+    ('the sync never deletes a protected AD account', the_sync_never_deletes_a_protected_ad_account),
     ('every sync destination of a Google connection is checked', every_sync_destination_is_checked),
     ('the older routes follow their own Google connection', the_older_routes_follow_their_own_google_connection),
 ]

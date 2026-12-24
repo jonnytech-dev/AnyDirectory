@@ -356,7 +356,7 @@ To copy only the settings file into a running container, back up the current one
 | Integrations still show the old layout after an update | Press Ctrl+F5 to load the new page scripts and styles |
 | `certificate verify failed` | Certificate checking is on and the domain controller's certificate is not trusted. Give your domain's CA certificate as the *CA certificate file* in `setup_secrets.py --live`, and use the DC's full host name |
 | "Only the Owner can change or delete administrator accounts" | The message says why: a Google or AD administrator, or a group that syncs to an AD administrator group. Only the Owner can change it |
-| "Left alone: protected in ..." in the sync preview | Those AD groups are administrator groups. The sync never changes them; change them in AD itself |
+| "Left alone: protected in ..." in the sync preview | Those AD accounts or groups are administrators. The sync never deletes or changes them; do it in AD itself |
 
 More in [docs/troubleshooting.md](docs/troubleshooting.md).
 
@@ -394,8 +394,8 @@ emailed to the person or shown to you once, and never saved in the logs. The app
   in the app and checks that each one needs a sign-in, a form token and the right permission.
 - **Directory administrators are protected.** Google super and delegated admins and AD admin accounts and groups can
   be changed or deleted only by the Owner, and the self-service reset page refuses them. The error says exactly why.
-  If a directory can't be asked, nothing changes. The sync never touches a protected AD group, so a Google group named
-  like Domain Admins can't put anyone in it.
+  If a directory can't be asked, nothing changes. The sync never deletes an AD administrator account and never touches a
+  protected AD group, so a Google group named like Domain Admins can't put anyone in it.
 - **Certificates are checked** on email and on the AD connection, so a fake server cannot collect passwords. Older
   installs: run `setup_secrets.py --live` once and answer **yes** to *Check the domain controller's certificate?*
 - **Nothing sensitive is logged.** The activity log never stores passwords, codes or keys.

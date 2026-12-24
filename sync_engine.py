@@ -171,8 +171,17 @@ IT Department"""
         check = getattr(self.ad, 'protected_reason_of', None)
         return check(ad_group) if check else None
 
-    def _log_protected(self, sam_name, why, what):
-        self.log(f"[SKIP] Group '{sam_name}' {why}: the sync leaves it alone ({what}). Change it in Active Directory itself.")
+    def _protected_user_why(self, ad_user):
+        """
+        Why AD treats this account as an administrator, or None. A sync never deletes
+        such an account, however its Google account disappeared (deleted in Google's
+        own console, or while this rule was off): the Owner deletes it in AD itself.
+        """
+        check = getattr(self.ad, 'protected_user_reason_of', None)
+        return check(ad_user) if check else None
+
+    def _log_protected(self, name, why, what, label='Group'):
+        self.log(f"[SKIP] {label} '{name}' {why}: the sync leaves it alone ({what}). Change it in Active Directory itself.")
 
     @staticmethod
     def _note_protected(found, sam_name, why, what):
@@ -426,7 +435,10 @@ IT Department"""
             for ad_user in ad_users:
                 email = ad_user['email']
                 if email.lower() not in gws_emails_lower:
-                    if not IgnoredSyncItem.is_ignored('user', email, self.rule_id):
+                    protected = self._protected_user_why(ad_user)
+                    if protected:
+                        self._log_protected(email, protected, 'not deleted', label='User')
+                    elif not IgnoredSyncItem.is_ignored('user', email, self.rule_id):
                         success, error = self.ad.delete_user(email)
                         if success:
                             self.log(f"[DELETE] User: {email}")
@@ -579,9 +591,10 @@ IT Department"""
             'ous_to_create': [],
             'ous_to_delete': [],
             'ignored_items': [],
+            'protected_users': [],      # AD administrator accounts the sync does not delete
             'protected_groups': []      # AD groups the sync leaves alone, with what it would have changed
         }
-        protected_found = {}
+        protected_found, protected_users_found = {}, {}
         
         try:
             # Pull fresh data
@@ -659,7 +672,10 @@ IT Department"""
             
             # What will be deleted (in AD but not in GWS)
             for email_lower, ad_user in ad_users_by_email.items():
-                if email_lower not in gws_user_emails:
+                protected = self._protected_user_why(ad_user) if email_lower not in gws_user_emails else None
+                if protected:
+                    self._note_protected(protected_users_found, ad_user['email'], protected, 'not deleted')
+                elif email_lower not in gws_user_emails:
                     email = ad_user['email']
                     is_ignored = IgnoredSyncItem.is_ignored('user', email, self.rule_id)
                     preview['users_to_delete'].append({
@@ -804,9 +820,10 @@ IT Department"""
                 ous_to_create_by_dn.values(),
                 key=lambda ou: len(ou['dn'])
             )
-            for entry in protected_found.values():
-                entry['detail'] = f"The sync leaves it alone ({', '.join(entry.pop('skipped'))}): it {entry.pop('why')}."
-                preview['protected_groups'].append(entry)
+            for found, key in ((protected_users_found, 'protected_users'), (protected_found, 'protected_groups')):
+                for entry in found.values():
+                    entry['detail'] = f"The sync leaves it alone ({', '.join(entry.pop('skipped'))}): it {entry.pop('why')}."
+                    preview[key].append(entry)
             
             return preview
         
