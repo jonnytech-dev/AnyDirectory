@@ -38,7 +38,7 @@
     <td width="33%" valign="top">
       <b>Nothing changes by surprise</b><br>
       Every sync shows you exactly what it will create, change or delete. Nothing happens until you press
-      <b>Confirm</b>, and deletes need you to type a confirmation.
+      <b>Apply sync</b>, and deletes need you to type how many. Administrator accounts are never touched.
     </td>
     <td width="33%" valign="top">
       <b>Safe by default</b><br>
@@ -66,7 +66,7 @@ with Google Workspace:
 
 1. You add or change someone in Google Workspace (or on AnyDirectory's **Directory** page).
 2. AnyDirectory shows you a **preview** of what it would change in Active Directory.
-3. You read it and press **Confirm**. Active Directory now matches Google.
+3. You read it and press **Apply sync**. Active Directory now matches Google.
 
 ## Features
 
@@ -74,10 +74,10 @@ with Google Workspace:
 |---|---|
 | **Overview** | Your organization's name and logo at the top. On the left: every connected directory with a status dot, whether AD is in sync, totals, recent sync activity and pending changes. On the right: a preview of your users, groups and OUs. |
 | **Directory** | Pick a directory on the left (or **All directories**), browse its users, groups and OUs on the right. Each person, group and OU is listed once, with a logo for every directory it is in. Search, filter, export to CSV, and add, edit or delete where the directory allows it. Add a user or group to **all directories** at once, or to one. Set passwords and change group members. |
-| **Sync with preview** | One-way sync from Google Workspace to Active Directory. Read the preview, keep anything you don't want removed, then confirm. |
+| **Sync with preview** | One-way sync from Google Workspace to Active Directory. Read the preview, keep anything you don't want removed, then apply. AD administrator accounts and groups are listed as **Left alone** and never changed or deleted. |
 | **Integrations** | One slim row per connection (status, sync switch, **Test** and **Settings**), so a long list stays readable. On the left: Demo / Live mode, the connection check, sync status and sync rules. The connection check also checks what the AD service account is allowed to do. |
 | **Activity** | A searchable log of sign-ins, connection tests, changes, syncs and password events, with a CSV export. Passwords, codes and keys are never recorded. |
-| **Roles** | One Owner, Admins, and your own roles (such as "Help Desk") that can only do what you allow. The server checks every action, not just the buttons. |
+| **Roles** | One Owner, Admins, and your own roles (such as "Help Desk") that can only do what you allow. The server checks every action, not just the buttons. Only the Owner can change Google or AD administrator accounts, and a refused change says exactly why. |
 | **Two-step sign-in** | Everyone uses an authenticator app. Lockouts, recovery codes and automatic sign-out are built in. |
 | **Settings** | Its own side panel next to the main navigation: your profile, accounts, roles, the ignore list and branding. |
 | **Password reset page** | A separate page where staff reset their own password with a code sent to their work email. It sets the new password in Google and AD at once. |
@@ -104,16 +104,23 @@ All screenshots use Demo mode's made-up organization (`example.com`). None of it
 
 <table>
 <tr>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/overview.png" alt="Overview: connected directories, totals and pending changes on the left, a preview of the users on the right"><br><sub><b>Overview.</b> Directories, totals and pending changes at a glance.</sub></td>
 <td width="50%" valign="top"><img src="docs/screenshots/anydirectory/directory.png" alt="Directory: every user listed once, with a logo for each directory they are in"><br><sub><b>Directory.</b> Each person once, with a logo for every directory they are in.</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/sync-preview.png" alt="The sync preview with counts, deletes first and Keep buttons"><br><sub><b>Sync preview.</b> See every change before it happens.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/integrations.png" alt="Integrations: Google Workspace and Active Directory cards and the sync rule"><br><sub><b>Integrations.</b> Connections, what they can do, and sync rules.</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/activity-detail.png" alt="Activity: audit log with a detail panel"><br><sub><b>Activity.</b> Filters, details and a CSV export.</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/sync-preview.png" alt="The sync preview with counts, deletes first, Keep buttons and a Left alone section for a protected AD group"><br><sub><b>Sync preview.</b> Every change before it happens. Protected AD groups and accounts are left alone.</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/integrations.png" alt="Integrations: connection mode, sync status and sync rules on the left, one row per connection on the right"><br><sub><b>Integrations.</b> Demo or Live, one row per connection, and sync rules.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/sign-in.png" alt="The sign-in page"><br><sub><b>Sign in</b>, then two-step verification for everyone.</sub></td>
-<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/password-reset.png" alt="The four steps of the self-service password reset page"><br><sub><b>Password reset page.</b> Email, code, new password, done.</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/protected.png" alt="An Admin's edit of a Google super admin is refused with the message: Nothing was changed, the account is a Google Workspace super admin, only the Owner can change or delete administrator accounts"><br><sub><b>Administrators are protected.</b> Only the Owner can change them, and the message says why.</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/activity-detail.png" alt="Activity: the audit log with the details of the refused change"><br><sub><b>Activity.</b> Every sign-in, test, change and sync, with filters, details and a CSV export.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/settings-roles.png" alt="Settings side panel with the Roles page: Owner, Admin and Custom"><br><sub><b>Settings.</b> Profile, accounts, roles, the ignore list and branding.</sub></td>
+<td width="50%" valign="top"><img src="docs/screenshots/anydirectory/sign-in.png" alt="The sign-in page with the organization's name"><br><sub><b>Sign in</b> with your organization's name, then two-step verification for everyone.</sub></td>
+</tr>
+<tr>
+<td colspan="2" valign="top"><img src="docs/screenshots/anydirectory/password-reset.png" alt="The four steps of the self-service password reset page: email, code, new password, done"><br><sub><b>Password reset page.</b> Email, code, new password, done. One new password for Google and AD.</sub></td>
 </tr>
 </table>
 
@@ -157,7 +164,8 @@ Microsoft Authenticator, Authy, 1Password and others), type the 6-digit code, an
 
 **5. Try a sync**
 
-You land on the **Overview**, full of sample people. Click **Preview sync**, read the preview, and press **Confirm**.
+You land on the **Overview**, full of sample people. Click **Preview sync**, read the preview, and press **Apply sync**.
+The sample sync deletes a few things, so you are asked to type `delete` and the number to confirm.
 
 That's it. A yellow banner on every page reminds you that you are in Demo mode. The sample data resets when the app
 restarts, or from **Integrations → Connection mode → Reset**.
@@ -245,7 +253,33 @@ the base system's security fixes with `docker compose build --pull && docker com
 
 After this version's update everyone signs in once more, because sessions now end when a password or authenticator
 changes. If your own `docker-compose.yml` was copied from an older example, compare it with
-`docker-compose.example.yml`. The example now adds a memory limit, a small log size and a grace period for a running sync.
+`docker-compose.example.yml`. The example now adds a grace period for a running sync, a small `/tmp` in memory, a
+memory limit and a small log size. These lines go under the `anydirectory:` service, indented like `image:`:
+
+```yaml
+    stop_grace_period: 60s
+    tmpfs:
+      - /tmp:size=64m,mode=1777,noexec,nosuid
+    mem_limit: 1g
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
+
+**Behind a reverse proxy?** If a reverse proxy (for example the one built into your NAS) is the **only** way to reach
+the app, add these under `environment:`, so the activity log and the reset page's limits use each person's real address
+instead of the proxy's:
+
+```yaml
+      ANYDIRECTORY_TRUST_PROXY: "true"    # admin app: the address in the activity log
+      RESET_TRUST_PROXY: "true"           # reset page: its limits per computer
+```
+
+Leave them out if people can reach the container's ports directly, because then anyone could fake their address.
+To make sure only the proxy can reach the app, start the port lines with `127.0.0.1:` (for example
+`"127.0.0.1:443:4443"`). Keep HTTPS between the proxy and the container.
 
 Certificates, volumes, backups and upgrades are covered in [docs/docker.md](docs/docker.md).
 

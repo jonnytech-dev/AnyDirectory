@@ -153,8 +153,10 @@ docker run --rm -v <project>_anydirectory-data:/data -v "$PWD":/backup alpine \
   handful of administrators. Run one container per database. If you put a reverse proxy
   in front, keep HTTPS between the proxy and the container. The sign-in lockout counts
   wrong passwords per account, so a proxy doesn't change it. The audit log shows the
-  proxy's address unless you set `ANYDIRECTORY_TRUST_PROXY=true`. Only set it when a proxy
-  of your own is the only way in, because otherwise anyone could fake their address.
+  proxy's address unless you set `ANYDIRECTORY_TRUST_PROXY=true`, and the reset page counts its
+  per-computer limits against the proxy (so everyone shares them) unless you set
+  `RESET_TRUST_PROXY=true`. Only set them when a proxy of your own is the only way in, because
+  otherwise anyone could fake their address.
   A buffering proxy in front of the reset page (8443) also protects the app from slow,
   deliberately stalled connections.
 - Keep `USE_HTTPS=true` (the image's default). The container always serves HTTPS, and the
